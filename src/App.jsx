@@ -5086,13 +5086,7 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
     });
   }, [appraisals, user, selectedTimeline, isSameUser, isMasterUser, masterAppraisalMode]);
 
-  const isSubmissionTestingExempt = [
-    'siddharthk@student.tce.edu',
-    'tcetestingmail@gmail.com',
-    'testprof@tce.edu',
-    'deansiddharth@gmail.com',
-  ].includes(userEmailLower);
-  const isFacultySubmissionTemporarilyBlocked = !isSubmissionTestingExempt && !isReviewMode;
+  const isFacultySubmissionTemporarilyBlocked = false;
 
   const isEditable = useMemo(() => {
     if (isReviewMode) return false;
