@@ -83,8 +83,8 @@ export const exportAppraisalToPDF = ({
   // Header Pill Badge
   doc.setFillColor(74, 21, 25);
   const pillText = isAidedDoc
-    ? 'ANNUAL FACULTY ACADEMIC REPORT (GRANT-IN-AID)'
-    : (isArch ? 'TSEDA ARCHITECTURE FACULTY APPRAISAL REPORT' : 'FACULTY PERFORMANCE APPRAISAL REPORT');
+    ? 'ANNUAL FACULTY REPORT (GRANT-IN-AID)'
+    : (isArch ? 'TSEDA ARCHITECTURE ANNUAL FACULTY REPORT' : 'ANNUAL FACULTY REPORT');
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8);
   const badgeWidth = doc.getTextWidth(pillText) + 12;
@@ -166,7 +166,7 @@ export const exportAppraisalToPDF = ({
   ), boxX + 24, currentY + 14.5);
 
   doc.setFont('helvetica', 'bold');
-  doc.text(isAidedDoc ? 'Report Status:' : 'Appraisal Status:', boxX + boxWidth / 2 + 2, currentY + 14.5);
+  doc.text('Report Status:', boxX + boxWidth / 2 + 2, currentY + 14.5);
   const isRatified = statusStr === 'RATIFIED' || (record.principalApprovalStatus || '').toUpperCase() === 'RATIFIED';
   const isApproved = statusStr === 'APPROVED';
   const targetEmailLower = String(record?.email || record?.facultyEmail || user?.email || '').toLowerCase().trim();
@@ -860,7 +860,7 @@ export const exportAppraisalToPDF = ({
 
   // ── Save Native PDF File ──────────────────────────────────────────────────
   const facultyCleanName = (user?.name || 'Faculty').trim().replace(/[^a-zA-Z0-9_-]/g, '_');
-  const filename = `${isAidedDoc ? 'TCE_AFAR' : 'TCE_Appraisal'}_${facultyCleanName}_${timeline || '2024-2025'}.pdf`;
+  const filename = `TCE_Annual_Faculty_Report_${facultyCleanName}_${timeline || '2024-2025'}.pdf`;
   doc.save(filename);
 };
 

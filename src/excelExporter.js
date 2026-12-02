@@ -18,7 +18,7 @@ export const exportAppraisalToExcel = async ({
   const isAidedDoc = Boolean(isAided || isAidedFacultyRecord(record) || isAidedFacultyRecord(user));
 
   const workbook = new ExcelJS.Workbook();
-  workbook.creator = 'TCE Appraisal System';
+  workbook.creator = 'TCE Annual Faculty Report System';
   workbook.created = new Date();
 
   const effectiveScoreObj = computeEffectiveScores(
@@ -30,7 +30,7 @@ export const exportAppraisalToExcel = async ({
   // =========================================================================
   // SHEET 1: THE SUMMARY (PRETTY PRINTABLE FORMAT)
   // =========================================================================
-  const wsSummary = workbook.addWorksheet(isAidedDoc ? 'Academic Report Summary' : 'Appraisal Summary', {
+  const wsSummary = workbook.addWorksheet('Annual Report Summary', {
     pageSetup: {
       paperSize: 9,
       orientation: 'portrait',
@@ -57,8 +57,8 @@ export const exportAppraisalToExcel = async ({
   wsSummary.mergeCells('A2:D2');
   const title2 = wsSummary.getCell('A2');
   title2.value = isAidedDoc
-    ? `ANNUAL FACULTY ACADEMIC REPORT (GRANT-IN-AID) - SUMMARY (${userRole.toUpperCase()} VIEW)`
-    : `FACULTY PERFORMANCE APPRAISAL SYSTEM - SUMMARY REPORT (${userRole.toUpperCase()} VIEW)`;
+    ? `ANNUAL FACULTY REPORT (GRANT-IN-AID) - SUMMARY (${userRole.toUpperCase()} VIEW)`
+    : `ANNUAL FACULTY REPORT - SUMMARY (${userRole.toUpperCase()} VIEW)`;
   title2.font = { bold: true, size: 12, color: { argb: 'FF800000' } }; // Maroon
   title2.alignment = { horizontal: 'center' };
 
@@ -288,5 +288,5 @@ export const exportAppraisalToExcel = async ({
   const buffer = await workbook.xlsx.writeBuffer();
   const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
   const facultyCleanName = (user?.name || 'Faculty').trim().replace(/[^a-zA-Z0-9_-]/g, '_');
-  saveAs(blob, `${isAidedDoc ? 'TCE_AFAR' : 'TCE_Appraisal'}_${facultyCleanName}_${timeline || '2024-2025'}.xlsx`);
+  saveAs(blob, `TCE_Annual_Faculty_Report_${facultyCleanName}_${timeline || '2024-2025'}.xlsx`);
 };

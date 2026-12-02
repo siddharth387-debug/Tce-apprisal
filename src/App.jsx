@@ -1204,10 +1204,10 @@ function getUnauthorizedPortalMessage(email) {
     userEmail !== 'deansiddharth@gmail.com' &&
     userEmail !== 'tcetestingmail@gmail.com'
   ) {
-    return 'Personal @gmail.com accounts are not authorized to access the TCE Faculty Appraisal Portal. Please sign in with your official institutional email (@tce.edu).';
+    return 'Personal @gmail.com accounts are not authorized to access the TCE Annual Faculty Report Portal. Please sign in with your official institutional email (@tce.edu).';
   }
   if (userEmail.endsWith('@student.tce.edu') && userEmail !== 'siddharthk@student.tce.edu') {
-    return 'Student accounts (@student.tce.edu) are not authorized to access the Faculty Appraisal Portal. Please sign in with your official faculty email (@tce.edu).';
+    return 'Student accounts (@student.tce.edu) are not authorized to access the Annual Faculty Report Portal. Please sign in with your official faculty email (@tce.edu).';
   }
   return null;
 }
@@ -3093,7 +3093,7 @@ const LandingPage = React.memo(function LandingPage({
             Welcome back
           </h3>
           <p className="mt-2 sm:mt-3 text-xs sm:text-sm leading-6 text-slate-600 font-medium">
-            Authenticate with your official Google account to access your appraisal workspace.
+            Authenticate with your official Google account to access your Annual Faculty Report workspace.
           </p>
 
           {/* Session Inactivity Timeout Alert */}
@@ -3115,7 +3115,7 @@ const LandingPage = React.memo(function LandingPage({
                   )}
                 </div>
                 <p className="mt-1 text-amber-800 leading-relaxed text-[11px]">
-                  You were automatically signed out after 15 minutes of inactivity for institutional security. Your in-progress appraisal draft was safely auto-saved.
+                  You were automatically signed out after 15 minutes of inactivity for institutional security. Your in-progress report draft was safely auto-saved.
                 </p>
               </div>
             </div>
@@ -3139,7 +3139,7 @@ const LandingPage = React.memo(function LandingPage({
                   )}
                 </div>
                 <p className="mt-1 text-rose-800 leading-relaxed text-[11px]">
-                  Personal @gmail.com accounts are not authorized to access the TCE Faculty Appraisal Portal. Please sign in with your official institutional email (@tce.edu).
+                  Personal @gmail.com accounts are not authorized to access the TCE Annual Faculty Report Portal. Please sign in with your official institutional email (@tce.edu).
                 </p>
               </div>
             </div>
@@ -3996,7 +3996,7 @@ function DetailedReviewView({ appraisal, onClose, hodControls, principalControls
                 </div>
               )}
               <p className="text-[10px] text-emerald-600 mt-1.5 font-medium">
-                This appraisal has received final executive sign-off from the Principal and is permanently preserved for NAAC, NBA, and NIRF institutional accreditation compliance.
+                This Annual Faculty Report has received final executive sign-off from the Principal and is permanently preserved for NAAC, NBA, and NIRF institutional accreditation compliance.
               </p>
             </div>
           </div>
@@ -4034,7 +4034,7 @@ function DetailedReviewView({ appraisal, onClose, hodControls, principalControls
                     </div>
                   )}
                   <p className="text-[10px] text-emerald-700 mt-1.5 font-medium">
-                    This faculty appraisal submission has undergone institutional quality audit and is formally APPROVED by the IQAC Cell.
+                    This Annual Faculty Report submission has undergone institutional quality audit and is formally APPROVED by the IQAC Cell.
                   </p>
                 </div>
               </div>
@@ -4055,7 +4055,7 @@ function DetailedReviewView({ appraisal, onClose, hodControls, principalControls
                     </h4>
                   </div>
                   <p className="text-[10px] text-slate-500 mt-1 font-medium">
-                    This faculty appraisal submission is currently pending quality audit review by the IQAC Cell.
+                    This Annual Faculty Report submission is currently pending quality audit review by the IQAC Cell.
                   </p>
                 </div>
               </div>
@@ -4601,7 +4601,7 @@ function DetailedReviewView({ appraisal, onClose, hodControls, principalControls
               onClick={handleAiSuggestOverall}
               disabled={loadingAiKey === 'overall'}
               className="text-[11px] font-bold px-3 py-1 rounded bg-gradient-to-r from-amber-100 to-amber-200 hover:from-amber-200 hover:to-amber-300 text-amber-950 border border-amber-300 transition flex items-center gap-1.5 cursor-pointer shadow-xs disabled:opacity-50"
-              title="Generate AI overall appraisal evaluation summary based on all 9 sections"
+              title="Generate AI overall report evaluation summary based on all 9 sections"
             >
               {loadingAiKey === 'overall' ? '⏳ Generating AI Summary...' : '✨ AI Suggest Overall Review'}
             </button>
@@ -4619,7 +4619,7 @@ function DetailedReviewView({ appraisal, onClose, hodControls, principalControls
               onClick={() => setConfirmApproveModal(true)}
               className="inline-flex items-center rounded-full border border-emerald-500 px-3 py-1 text-xs font-semibold text-emerald-700 hover:bg-emerald-50 cursor-pointer"
             >
-              Approve Appraisal
+              Approve Report
             </button>
           </div>
         </div>
@@ -4637,7 +4637,7 @@ function DetailedReviewView({ appraisal, onClose, hodControls, principalControls
                     Principal Institutional Ratification &amp; Executive Sign-off
                   </h4>
                   <p className="text-[11px] text-slate-500">
-                    Final executive governance review. Ratifying seals and permanently locks this appraisal for institutional accreditation audits.
+                    Final executive governance review. Ratifying seals and permanently locks this Annual Faculty Report for institutional accreditation audits.
                   </p>
                 </div>
               </div>
@@ -4668,7 +4668,7 @@ function DetailedReviewView({ appraisal, onClose, hodControls, principalControls
                 type="button"
                 disabled={isEndorsing}
                 onClick={async () => {
-                  if (window.confirm("🎓 Are you sure you want to formally ratify and endorse this faculty appraisal? This will seal and lock the appraisal for institutional audits.")) {
+                  if (window.confirm("🎓 Are you sure you want to formally ratify and endorse this Annual Faculty Report? This will seal and lock the report for institutional audits.")) {
                     setIsEndorsing(true);
                     try {
                       await principalControls.onEndorse(
@@ -4684,17 +4684,17 @@ function DetailedReviewView({ appraisal, onClose, hodControls, principalControls
                 }}
                 className="inline-flex items-center gap-2 px-5 py-2 rounded-lg bg-[#4A1519] hover:bg-[#3B1013] text-white font-bold text-xs shadow-sm hover:shadow transition cursor-pointer disabled:opacity-50"
               >
-                {isEndorsing ? '⏳ Ratifying...' : '🎓 Ratify & Endorse Appraisal'}
+                {isEndorsing ? '⏳ Ratifying...' : '🎓 Ratify & Endorse Report'}
               </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* Sticky footer with appraisal metadata and Close button */}
+      {/* Sticky footer with report metadata and Close button */}
       <div className="pt-3 border-t border-slate-200 flex items-center justify-between sticky bottom-0 bg-white/95 backdrop-blur-xs py-2 mt-4 z-10">
         <div className="text-xs text-slate-500 font-medium">
-          Appraisal Dossier for <strong className="text-slate-800">{facultyName}</strong> ({appraisal.timeline || 'Academic Session'})
+          Annual Faculty Report Dossier for <strong className="text-slate-800">{facultyName}</strong> ({appraisal.timeline || 'Academic Session'})
         </div>
         <button
           type="button"
@@ -4734,7 +4734,7 @@ function DetailedReviewView({ appraisal, onClose, hodControls, principalControls
 
             <div className="p-5 space-y-3">
               <p className="text-sm text-slate-700 leading-relaxed font-medium">
-                Are you sure you want to approve the appraisal of <strong>{facultyName}</strong>?
+                Are you sure you want to approve the Annual Faculty Report of <strong>{facultyName}</strong>?
               </p>
             </div>
 
@@ -7331,7 +7331,7 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
       return {
         canSubmit: false,
         reason: 'no_data',
-        title: 'Incomplete Appraisal',
+        title: 'Incomplete Report',
         message: 'You have not drafted any sections yet. You must complete at least one section fully with valid details and supporting evidence links before submitting.',
         errorList: [],
       };
@@ -7636,8 +7636,8 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
       return {
         canSubmit: false,
         reason: 'no_section_completed',
-        title: 'Incomplete Appraisal',
-        message: 'You have not completed any section yet. You must draft at least one section fully with valid details and supporting evidence links before submitting your appraisal.',
+        title: 'Incomplete Report',
+        message: 'You have not completed any section yet. You must draft at least one section fully with valid details and supporting evidence links before submitting your Annual Faculty Report.',
         errorList: [],
       };
     }
@@ -7672,7 +7672,7 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
       setSubmitModalState({
         type: 'warning',
         title: 'Submission Temporarily Closed',
-        message: 'Appraisal submission is temporarily blocked for faculty members.',
+        message: 'Annual Faculty Report submission is temporarily blocked for faculty members.',
         errorList: [],
       });
       return;
@@ -7680,8 +7680,8 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
     if (!isEditable) {
       setSubmitModalState({
         type: 'warning',
-        title: 'Appraisal Already Submitted',
-        message: `Your appraisal for academic year ${selectedTimeline} has already been submitted or locked and cannot be resubmitted.`,
+        title: 'Report Already Submitted',
+        message: `Your Annual Faculty Report for academic year ${selectedTimeline} has already been submitted or locked and cannot be resubmitted.`,
         errorList: [],
       });
       return;
@@ -7700,18 +7700,17 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
 
     // Faculty has completed at least one section with valid links and 0 errors!
     const totalScore = scores?.grandTotal || 0;
-    const docNoun = isCurrentUserAided ? 'Annual Faculty Academic Report' : 'appraisal';
     const submitTargetMessage = isCurrentUserRegistrarPersonal
-      ? `Once submitted, editing will be locked and your ${docNoun} will be routed directly to the Principal for official approval.`
+      ? 'Once submitted, editing will be locked and your Annual Faculty Report will be routed directly to the Principal for official approval.'
       : isCurrentUserHodPersonal
-        ? `Once submitted, editing will be locked and your ${docNoun} will be routed directly to IQAC and the Principal for official review (bypassing departmental HOD review).`
-        : `Once submitted, editing will be locked and your ${docNoun} will be routed to the Head of Department (HOD) for official review.`;
+        ? 'Once submitted, editing will be locked and your Annual Faculty Report will be routed directly to IQAC and the Principal for official review (bypassing departmental HOD review).'
+        : 'Once submitted, editing will be locked and your Annual Faculty Report will be routed to the Head of Department (HOD) for official review.';
     setSubmitModalState({
       type: 'confirm',
       title: 'Are you sure you want to submit?',
       message: isCurrentUserAided
-        ? `You are about to submit your Grant-in-Aid (Aided) Annual Faculty Academic Report for academic year ${selectedTimeline} (${validation.completedSectionsCount} section(s) completed). ${submitTargetMessage}`
-        : `You are about to submit your faculty self-appraisal for academic year ${selectedTimeline} with a calculated score of ${totalScore} / 200 (${validation.completedSectionsCount} section(s) completed). ${submitTargetMessage}`,
+        ? `You are about to submit your Grant-in-Aid (Aided) Annual Faculty Report for academic year ${selectedTimeline} (${validation.completedSectionsCount} section(s) completed). ${submitTargetMessage}`
+        : `You are about to submit your Annual Faculty Report for academic year ${selectedTimeline} with a calculated score of ${totalScore} / 200 (${validation.completedSectionsCount} section(s) completed). ${submitTargetMessage}`,
       errorList: [],
     });
   };
@@ -7911,12 +7910,12 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
       const isHodPersonalUser = !isRegistrarUser && (isHodSubmissionRecord(user) || isDeanSubmissionRecord(user));
       setSubmitModalState({
         type: 'success',
-        title: 'Appraisal Submitted Successfully! 🎉',
+        title: 'Annual Faculty Report Submitted Successfully! 🎉',
         message: isRegistrarUser
-          ? `Your self-appraisal for academic year ${selectedTimeline} has been successfully submitted and forwarded directly to the Principal for approval.`
+          ? `Your Annual Faculty Report for academic year ${selectedTimeline} has been successfully submitted and forwarded directly to the Principal for approval.`
           : isHodPersonalUser
-            ? `Your HOD self-appraisal for academic year ${selectedTimeline} has been successfully submitted and forwarded directly to IQAC and the Principal for review. Your submission is now officially recorded and locked for audit.`
-            : `Your self-appraisal for academic year ${selectedTimeline} has been successfully submitted and forwarded to your Head of Department. Your submission is now officially recorded and locked for review.`,
+            ? `Your HOD Annual Faculty Report for academic year ${selectedTimeline} has been successfully submitted and forwarded directly to IQAC and the Principal for review. Your submission is now officially recorded and locked for audit.`
+            : `Your Annual Faculty Report for academic year ${selectedTimeline} has been successfully submitted and forwarded to your Head of Department. Your submission is now officially recorded and locked for review.`,
         errorList: [],
       });
       localStorage.removeItem(`draft_${draftUserKey}_${selectedTimeline}`);
@@ -7989,7 +7988,7 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
       }
 
       await syncHistoryFromCloud(user, effectiveRole, isRegistrar ? selectedDeptFilter : user.department);
-      setSubmitSuccess('Appraisal saved and submitted successfully.');
+      setSubmitSuccess('Annual Faculty Report saved and submitted successfully.');
       setActiveView('overview');
     } catch (err) {
       console.error("Submission catch triggered:", err);
@@ -8000,13 +7999,13 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
         setSubmitModalState({
           type: 'error',
           title: 'Session Security Pass Expired',
-          message: "🔒 Session Security Pass Expired! To protect your work, your appraisal has been fully backed up offline. Please click 'Sign Out', log back in immediately via Google, and click Submit again.",
+          message: "🔒 Session Security Pass Expired! To protect your work, your report has been fully backed up offline. Please click 'Sign Out', log back in immediately via Google, and click Submit again.",
           errorList: [],
         });
         setSubmitError("Session expired. Please sign out and sign in again.");
       } else {
         const responseData = err?.response?.data;
-        const msg = responseData?.message || err.message || 'Unable to submit appraisal.';
+        const msg = responseData?.message || err.message || 'Unable to submit report.';
         setSubmitModalState({
           type: 'error',
           title: 'Submission Failed',
@@ -8791,10 +8790,8 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
                   <>
                     <h2 className="mt-1 text-xl font-semibold text-slate-900">
                       {isRegistrar
-                        ? 'Campus-Wide Appraisal Overview'
-                        : (isCurrentUserAided
-                            ? `Annual Faculty Academic Report for ${selectedTimeline}`
-                            : `Appraisal for ${selectedTimeline}`)}
+                        ? 'Campus-Wide Report Overview'
+                        : `Annual Faculty Report for ${selectedTimeline}`}
                     </h2>
                     <p className="mt-1 text-xs text-slate-500">
                       {isRegistrar
@@ -9134,9 +9131,7 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
               <div>
                 <div className="flex flex-wrap items-center gap-2">
                   <p className="text-xs font-semibold text-slate-700">
-                    {isCurrentUserAided
-                      ? `Annual Faculty Academic Report Workspace: ${selectedTimeline}`
-                      : `Self-Appraisal Workspace: ${selectedTimeline}`}
+                    {`Annual Faculty Report Workspace: ${selectedTimeline}`}
                   </p>
                   {isCurrentUserAided && (
                     <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-teal-50 text-teal-800 border border-teal-200">
@@ -9150,12 +9145,12 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
                         ? `Submission Status: ${activeTimelineRecord.appraisalStatus || 'Submitted'} (Grant-in-Aid — Non-Marking)`
                         : (activeTimelineRecord
                             ? 'Draft Status: In-Progress Draft (Auto-Saved to Cloud) | Grant-in-Aid (Non-Marking)'
-                            : 'Draft Status: Not Started | Click button to open academic report sections.'))
+                            : 'Draft Status: Not Started | Click Edit to open report sections.'))
                     : (isSubmitted
                         ? `Submission Status: ${activeTimelineRecord.appraisalStatus || 'Submitted'} (${activeTimelineRecord.convertedScore || 0} / 200 Marks)`
                         : (activeTimelineRecord
                             ? `Draft Status: In-Progress Draft (Auto-Saved to Cloud) | ${activeTimelineRecord.convertedScore || 0} / 200 Marks`
-                            : 'Draft Status: Not Started | Click button to open self-appraisal sections.'))}
+                            : 'Draft Status: Not Started | Click Edit to open report sections.'))}
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -9163,16 +9158,16 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
                   type="button"
                   onClick={handleProceedToSectionOne}
                   disabled={isFacultySubmissionTemporarilyBlocked}
-                  title={isFacultySubmissionTemporarilyBlocked ? (isCurrentUserAided ? 'Academic report submission is temporarily blocked' : 'Appraisal submission is temporarily blocked') : undefined}
+                  title={isFacultySubmissionTemporarilyBlocked ? 'Report submission is temporarily blocked' : undefined}
                   className={`text-xs py-1.5 px-4 rounded-md font-bold text-white shadow-sm transition flex items-center gap-1.5 disabled:opacity-60 disabled:cursor-not-allowed ${
                     isSubmitted
                       ? 'bg-emerald-700 hover:bg-emerald-800'
                       : 'bg-[#4A1519] hover:bg-[#5a1c22]'
                   }`}
                 >
-                  {isCurrentUserAided
-                    ? (isFacultySubmissionTemporarilyBlocked ? '🔒 Continue Academic Report (Temporarily Closed)' : (isSubmitted ? '👁️ View Submitted Report' : '✏️ Continue / Edit Academic Report'))
-                    : (isFacultySubmissionTemporarilyBlocked ? '🔒 Continue Appraisal (Temporarily Closed)' : (isSubmitted ? '👁️ View Submitted Appraisal' : '✏️ Continue / Edit Appraisal'))}
+                  {isFacultySubmissionTemporarilyBlocked
+                    ? '🔒 Submission Closed'
+                    : (isSubmitted ? '👁️ View Report' : '✏️ Edit')}
                 </button>
               </div>
             </div>
@@ -9186,7 +9181,7 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
             <div className="flex flex-col xl:flex-row justify-between items-start xl:items-center w-full gap-3 sm:gap-4 mb-4">
               <div>
                 <h3 className="text-sm font-bold uppercase tracking-wide text-gray-700">
-                  {isRegistrar ? 'Institutional Faculty Dashboard' : isHod ? 'FACULTY APPRAISAL DASHBOARD' : 'Department Faculty Appraisal Dashboard'}
+                  {isRegistrar ? 'Institutional Faculty Dashboard' : isHod ? 'ANNUAL FACULTY REPORT DASHBOARD' : 'Department Annual Faculty Report Dashboard'}
                 </h3>
                 <p className="text-xs text-slate-500 mt-0.5">
                   Showing {displayInboxRows.length} {selectedTimeline === 'All' ? 'total submission(s)' : `submission(s) for ${selectedTimeline}`}
@@ -10201,7 +10196,7 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
                           <th className="py-2.5 px-3">Dept</th>
                           <th className="py-2.5 px-3">Section {activeMeta.key} Entry Details</th>
                           <th className="py-2.5 px-3 text-center">Supporting Proof</th>
-                          <th className="py-2.5 px-3 text-right">Appraisal Score</th>
+                          <th className="py-2.5 px-3 text-right">Report Score</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -10488,7 +10483,7 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
       ) : (
         <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm shadow-black/5">
           <h3 className="text-sm font-bold uppercase tracking-wide text-gray-700">
-            {isCurrentUserAided ? 'My Academic Report Submission History' : 'My Appraisal Submission History'}
+            My Report Submission History
           </h3>
           <div className="mt-3 overflow-x-auto">
             <table className="min-w-full text-left">
@@ -10506,9 +10501,7 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
                 {mySubmissions.length === 0 ? (
                   <tr>
                     <td colSpan="6" className="text-center py-6 text-xs text-gray-400 italic">
-                      {isCurrentUserAided
-                        ? `No academic report submissions found for your account (${user?.email}) on the cloud database.`
-                        : `No self-appraisal submissions found for your account (${user?.email}) on the cloud database.`}
+                      {`No Annual Faculty Report submissions found for your account (${user?.email}) on the cloud database.`}
                     </td>
                   </tr>
                 ) : (
@@ -10793,7 +10786,7 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
             <div>
               <div className="flex flex-wrap items-center gap-2">
                 <p className="text-sm font-bold uppercase tracking-wide text-gray-700">
-                  {isCurrentUserAided ? 'Annual Faculty Academic Report' : 'Self-Appraisal Form'}
+                  Annual Faculty Report
                 </p>
                 <span className="px-2 py-0.5 rounded-full text-xs font-black bg-[#4A1519] text-white shadow-xs">
                   Academic Year: {selectedTimeline}
@@ -12121,10 +12114,10 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
             <div>
               <p className="text-xs font-medium text-slate-700">
                 {isCurrentUserRegistrarPersonal
-                  ? `Submit this Section I to IX ${isCurrentUserAided ? 'Annual Faculty Academic Report' : 'appraisal'} directly to the Principal when your added rows are complete.`
+                  ? 'Submit this Section I to IX Annual Faculty Report directly to the Principal when your added rows are complete.'
                   : isCurrentUserHodPersonal
-                    ? `Submit this Section I to IX ${isCurrentUserAided ? 'HOD Annual Faculty Academic Report' : 'HOD self-appraisal'} directly to IQAC & Principal when your added rows are complete.`
-                    : `Submit this Section I to IX ${isCurrentUserAided ? 'Annual Faculty Academic Report' : 'appraisal'} to the HoD when your added rows are complete.`}
+                    ? 'Submit this Section I to IX HOD Annual Faculty Report directly to IQAC & Principal when your added rows are complete.'
+                    : 'Submit this Section I to IX Annual Faculty Report to the HoD when your added rows are complete.'}
               </p>
               <p className="mt-1 text-[11px] text-slate-500">
                 Empty sections are allowed and will be ignored automatically.
@@ -12166,7 +12159,7 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
           <div className="flex flex-col gap-2 items-start justify-between sm:flex-row sm:items-center xl:shrink-0">
             <div>
               <p className="text-sm font-bold uppercase tracking-wide text-gray-700">
-                {isCurrentUserAided ? 'Academic Report Guide' : 'Scoreboard'}
+                {isCurrentUserAided ? 'Report Guide' : 'Scoreboard'}
               </p>
               <h3 className="mt-1 text-lg font-semibold text-slate-900">
                 {isCurrentUserAided ? 'Section Outline' : 'Summary'}
@@ -12255,7 +12248,7 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
                 Grant-in-Aid (Aided • Non-Marking)
               </p>
               <p className="mt-1 text-sm font-bold text-white">
-                Annual Faculty Academic Report
+                Annual Faculty Report
               </p>
               <p className="mt-1 text-[11px] leading-4 text-teal-100/85">
                 Complete relevant fields across Sections I–IX and attach supporting proof links before submitting.
@@ -12300,7 +12293,7 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
             onClick={handleInitiateSubmit}
             disabled={isSubmitting}
             className="inline-flex items-center gap-1 px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-xl text-[11px] sm:text-xs font-black bg-[#4A1519] hover:bg-[#3B1013] text-white transition-all shadow-md cursor-pointer disabled:opacity-60 active:scale-95 shrink-0"
-            title={isCurrentUserRegistrarPersonal ? 'Formally submit completed appraisal to Principal' : isCurrentUserHodPersonal ? 'Formally submit completed HOD appraisal directly to IQAC & Principal' : 'Formally submit completed appraisal to HOD'}
+            title={isCurrentUserRegistrarPersonal ? 'Formally submit completed report to Principal' : isCurrentUserHodPersonal ? 'Formally submit completed HOD report directly to IQAC & Principal' : 'Formally submit completed report to HOD'}
           >
             <span>📤</span>
             <span>{isCurrentUserRegistrarPersonal ? 'Submit to Principal' : isCurrentUserHodPersonal ? 'Submit to IQAC' : 'Submit to HOD'}</span>
@@ -12535,7 +12528,7 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
                   ? ''
                   : effectiveRole === 'HOD'
                     ? '🏢 HEAD OF DEPARTMENT EVALUATION WORKBENCH'
-                    : (isCurrentUserAided ? '📋 ANNUAL FACULTY ACADEMIC REPORT WORKBENCH' : '📋 FACULTY APPRAISAL WORKBENCH')}
+                    : '📋 ANNUAL FACULTY REPORT WORKBENCH'}
           </span>
           <div className="flex flex-wrap items-center gap-2 sm:gap-3">
             {/* Real-time Cloud Auto-Save Status Pill */}
@@ -12584,9 +12577,9 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
                   </span>
                   <span className="text-xs text-slate-400 font-medium">TCE Governance Policy</span>
                 </div>
-                <h2 className="text-xl font-black text-slate-800 mt-1">Appraisal Workbench Locked (Probation Period)</h2>
+                <h2 className="text-xl font-black text-slate-800 mt-1">Annual Faculty Report Workbench Locked (Probation Period)</h2>
                 <p className="text-xs text-slate-500 font-medium mt-0.5">
-                  Annual performance appraisal is accessible after completing 1 full year (365 days) of continuous college service.
+                  Annual Faculty Report access begins after completing 1 full year (365 days) of continuous college service.
                 </p>
               </div>
             </div>
@@ -12617,7 +12610,7 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
                   Unlocks on: {user?.unlockDate || '1 Year From DOJ'}
                 </p>
                 <p className="text-[11px] text-slate-600 font-medium">
-                  Your account is active. On your 365th day of service, your self-appraisal workbench will automatically open.
+                  Your account is active. On your 365th day of service, your Annual Faculty Report workbench will automatically open.
                 </p>
               </div>
               <div className="bg-white px-4 py-2 rounded-lg border border-amber-200 shadow-sm text-center flex-shrink-0">
@@ -12970,7 +12963,7 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
                 Session Inactivity Warning
               </h3>
               <p className="mt-1 text-xs text-slate-600 leading-relaxed">
-                You have been inactive for 13 minutes. To protect your appraisal records and institutional account security, you will be automatically signed out in:
+                You have been inactive for 13 minutes. To protect your report records and institutional account security, you will be automatically signed out in:
               </p>
             </div>
           </div>

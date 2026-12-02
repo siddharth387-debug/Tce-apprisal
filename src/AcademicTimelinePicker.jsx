@@ -210,7 +210,7 @@ export default function AcademicTimelinePicker({
       return;
     }
     if (!isAcademicYearStarted(s)) {
-      setCustomError(`Cannot create appraisal for an academic year that has not started yet (starts 1 June ${s})`);
+      setCustomError(`Cannot create report for an academic year that has not started yet (starts 1 June ${s})`);
       return;
     }
     const rangeTimeline = `${s}-${end}`;

@@ -198,7 +198,7 @@ export default function AppraisalPrintDocument({
           (A Govt. Aided Autonomous Institution Affiliated to Anna University)
         </p>
         <div className="inline-block bg-[#4A1519] text-white text-[11px] font-bold px-3 py-0.5 rounded-full uppercase tracking-widest mt-1.5">
-          {isAidedDoc ? 'Annual Faculty Academic Report (Grant-in-Aid)' : 'Faculty Performance Appraisal Report'}
+          {isAidedDoc ? 'Annual Faculty Report (Grant-in-Aid)' : 'Annual Faculty Report'}
         </div>
       </div>
 
@@ -254,7 +254,7 @@ export default function AppraisalPrintDocument({
             <span className="font-medium text-slate-800">{['spmcse@tce.edu', 'hodai@tce.edu'].includes(String(record?.email || record?.facultyEmail || user?.email || '').toLowerCase().trim()) ? 'Professor & Head I/C' : (record?.designation || user?.designation || (user?.role === 'HOD' ? 'Professor & Head (HOD)' : 'Assistant Professor'))}</span>
           </div>
           <div>
-            <span className="font-bold text-slate-700">{isAidedDoc ? 'Report Status:' : 'Appraisal Status:'}</span>{' '}
+            <span className="font-bold text-slate-700">Report Status:</span>{' '}
             {(() => {
               const targetEmailLower = String(record?.email || record?.facultyEmail || user?.email || '').toLowerCase().trim();
               const targetDesig = String(record?.designation || user?.designation || '');
