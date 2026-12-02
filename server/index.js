@@ -11,6 +11,7 @@ import { fileURLToPath } from 'url';
 import XLSX from 'xlsx';
 import ExcelJS from 'exceljs';
 import { computeEffectiveScores, calculateInclusiveDays } from '../src/scoringEngine.js';
+import { isAidedFacultyRecord } from '../src/aidedFaculty.js';
 import { scheduleDailyAutoBackup, runDatabaseBackup } from './autoBackup.js';
 import { sendRejectionEmail } from './mailer.js';
 
@@ -453,6 +454,7 @@ const FacultyMemberSchema = new mongoose.Schema({
   photo: { type: String, default: '' },
   profileUrl: { type: String, default: '' },
   joiningDate: { type: Date, default: () => new Date(Date.now() - 400 * 24 * 60 * 60 * 1000) },
+  isAided: { type: Boolean, default: false },
   active: { type: Boolean, default: true }
 }, { timestamps: true });
 
@@ -505,6 +507,7 @@ const AppraisalSchema = new mongoose.Schema({
   isHodSubmission: { type: Boolean, default: false },
   isDeanSubmission: { type: Boolean, default: false },
   isRegistrarSubmission: { type: Boolean, default: false },
+  isAidedSubmission: { type: Boolean, default: false },
   unlockedReleaseTag: { type: String, default: '' },
   section1Data: {
     coursesHandled: { type: Array, default: [] },
@@ -1688,6 +1691,15 @@ app.post('/api/auth/google', async (request, response) => {
     const formattedUnlockDate = unlockDateObj.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
     const formattedDOJ = dojDate.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
 
+    const isAidedFaculty = !isOfficialLogin && (
+      Boolean(facultyRecord?.isAided) ||
+      isAidedFacultyRecord({
+        email: verifiedEmail,
+        personalEmail: canonicalPersonalEmail,
+        alternateEmails: userAliases
+      })
+    );
+
     const userPayload = {
       sessionId: newSessionId,
       sub: payload.sub,
@@ -1701,6 +1713,7 @@ app.post('/api/auth/google', async (request, response) => {
       department: assignedDept,
       departmentName: assignedDeptName,
       designation: assignedDesignation,
+      isAided: isAidedFaculty,
       joiningDate: formattedDOJ,
       serviceDays,
       monthsOfService,
@@ -1903,6 +1916,11 @@ app.post('/api/appraisals', authenticateToken, async (req, res) => {
       isHodEmailInSet(verifiedEmail, hodEmailSet) ||
       isHodDesignation(resolvedDesignation)
     );
+    const submitterIsAided = Boolean(facultyRecord?.isAided) || isAidedFacultyRecord({
+      email: canonicalEmail,
+      personalEmail: verifiedEmail,
+      alternateEmails: uniqueCandidateEmails
+    });
 
     const mergedSection1Data = hasMeaningfulSectionData(section1Data) ? section1Data : (existingDoc?.section1Data || section1Data || {});
     const mergedSection2Data = hasMeaningfulSectionData(section2Data) ? section2Data : (existingDoc?.section2Data || section2Data || {});
@@ -1944,6 +1962,7 @@ app.post('/api/appraisals', authenticateToken, async (req, res) => {
       isHodSubmission: submitterIsHod,
       isDeanSubmission: submitterIsDean,
       isRegistrarSubmission: submitterIsRegistrar,
+      isAidedSubmission: submitterIsAided,
       isSubmitted: Boolean(req.body?.isSubmitted || (existingDoc?.isSubmitted && existingStatus !== 'DRAFT')),
       submittedAt: req.body?.isSubmitted
         ? (existingDoc?.submittedAt || new Date())
@@ -2044,6 +2063,7 @@ app.get('/api/appraisals/:id/export', authenticateToken, async (req, res) => {
 
     const isPrincipalOrAdmin = userRole === 'Principal' || userRole === 'Admin';
     const isHod = userRole === 'HOD';
+    const isAidedExport = Boolean(appraisal.isAidedSubmission) || isAidedFacultyRecord(appraisal);
 
     // ─────────────────────────────────────────────────────────────────────────
     // TAB 1: SUMMARY REPORT (Printable & Role-Adapted Layout)
@@ -2084,7 +2104,11 @@ app.get('/api/appraisals/:id/export', authenticateToken, async (req, res) => {
     wsSummary.addRow(['Faculty Name:', facultyName, 'Academic Year:', timeline]);
     wsSummary.addRow(['Email Address:', appraisal.email || appraisal.facultyEmail || '—', 'Date Generated:', new Date().toLocaleDateString('en-GB')]);
     wsSummary.addRow(['Designation:', appraisal.designation || 'Faculty', 'Status:', liveStatus]);
-    wsSummary.addRow(['Grand Total Score:', `${effectiveScoreObj.grandTotal} / 200 Marks`, 'Percentage:', `${((effectiveScoreObj.grandTotal / 200) * 100).toFixed(1)}%`]);
+    if (isAidedExport) {
+      wsSummary.addRow(['Appraisal Category:', 'Grant-in-Aid (Aided — Non-Marking)', 'Department:', appraisal.department || '—']);
+    } else {
+      wsSummary.addRow(['Grand Total Score:', `${effectiveScoreObj.grandTotal} / 200 Marks`, 'Percentage:', `${((effectiveScoreObj.grandTotal / 200) * 100).toFixed(1)}%`]);
+    }
 
     [4, 5, 6, 7].forEach(r => {
       wsSummary.getCell(`A${r}`).font = { bold: true, color: { argb: 'FF475569' } };
@@ -2093,43 +2117,96 @@ app.get('/api/appraisals/:id/export', authenticateToken, async (req, res) => {
 
     wsSummary.addRow([]); // Blank
 
-    // Matrix Header
-    const matrixTitleRow = wsSummary.addRow(['EXECUTIVE SCORE SUMMARY MATRIX' + (effectiveScoreObj.hasAdjustments ? ' (Includes HoD Evaluated Marks)' : '')]);
-    wsSummary.mergeCells('A9:D9');
-    matrixTitleRow.font = { bold: true, color: { argb: 'FFFFFFFF' }, size: 10 };
-    matrixTitleRow.getCell(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF800000' } };
-    matrixTitleRow.getCell(1).alignment = { horizontal: 'center', vertical: 'middle' };
+    if (isAidedExport) {
+      const summaryTitleRow = wsSummary.addRow(['SECTION SUBMISSION SUMMARY']);
+      wsSummary.mergeCells('A9:D9');
+      summaryTitleRow.font = { bold: true, color: { argb: 'FFFFFFFF' }, size: 10 };
+      summaryTitleRow.getCell(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF800000' } };
+      summaryTitleRow.getCell(1).alignment = { horizontal: 'center', vertical: 'middle' };
 
-    const headerRow = wsSummary.addRow(['Section', 'Assessment Domain', 'Maximum Marks', 'Evaluated Score']);
-    headerRow.font = { bold: true };
-    headerRow.eachCell(cell => {
-      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF1F5F9' } };
-      cell.border = { top: { style: 'thin' }, bottom: { style: 'thin' } };
-    });
+      const headerRow = wsSummary.addRow(['Section', 'Assessment Domain', 'Entries Submitted', 'Status']);
+      headerRow.font = { bold: true };
+      headerRow.eachCell(cell => {
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF1F5F9' } };
+        cell.border = { top: { style: 'thin' }, bottom: { style: 'thin' } };
+      });
 
-    const addSummaryRow = (sec, domain, max, score) => {
-      const r = wsSummary.addRow([sec, domain, max, score]);
-      r.getCell(3).alignment = { horizontal: 'center' };
-      r.getCell(4).alignment = { horizontal: 'center' };
-      return r;
-    };
+      const countSectionEntries = (secObj) => {
+        if (!secObj || typeof secObj !== 'object') return 0;
+        return Object.values(secObj).reduce((sum, val) => {
+          if (Array.isArray(val)) return sum + val.length;
+          if (val && typeof val === 'object' && val.totalCount && Number(val.totalCount) > 0) return sum + 1;
+          return sum;
+        }, 0);
+      };
 
-    addSummaryRow('Section I', 'Teaching & Learning', 50, effectiveScoreObj.section1Total);
-    addSummaryRow('Section II', 'Research Publications', 55, effectiveScoreObj.section2Total);
-    addSummaryRow('Section III', 'Patents & Innovation', 15, effectiveScoreObj.section3Total);
-    addSummaryRow('Section IV', 'Sponsored Research & Consultancy', 15, effectiveScoreObj.section4Total);
-    addSummaryRow('Section V', 'International Engagement & Rankings', 10, effectiveScoreObj.section5Total);
-    addSummaryRow('Section VI', 'Faculty Development & Professional Activities', 20, effectiveScoreObj.section6Total);
-    addSummaryRow('Section VII', 'Industry Interaction & Internship', 10, effectiveScoreObj.section7Total);
-    addSummaryRow('Section VIII', 'Student Development Activities', 5, effectiveScoreObj.section8Total);
-    addSummaryRow('Section IX', 'Institutional Development', 20, effectiveScoreObj.section9Total);
+      const aidedDomainRows = [
+        ['Section I', 'Teaching & Learning', countSectionEntries(appraisal.section1Data)],
+        ['Section II', 'Research Publications', countSectionEntries(appraisal.section2Data)],
+        ['Section III', 'Patents & Innovation', countSectionEntries(appraisal.section3Data)],
+        ['Section IV', 'Sponsored Research & Consultancy', countSectionEntries(appraisal.section4Data)],
+        ['Section V', 'International Engagement & Rankings', countSectionEntries(appraisal.section5Data)],
+        ['Section VI', 'Faculty Development & Professional Activities', countSectionEntries(appraisal.section6Data)],
+        ['Section VII', 'Industry Interaction & Internship', countSectionEntries(appraisal.section7Data)],
+        ['Section VIII', 'Student Development Activities', countSectionEntries(appraisal.section8Data)],
+        ['Section IX', 'Institutional Development', countSectionEntries(appraisal.section9Data)],
+      ];
 
-    const totalRow = addSummaryRow('TOTAL SCORE', 'Cumulative Score (Sections I - IX)', 200, effectiveScoreObj.grandTotal);
-    totalRow.font = { bold: true };
-    totalRow.eachCell(c => {
-      c.border = { top: { style: 'thin' }, bottom: { style: 'double' } };
-      c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFFBEB' } };
-    });
+      let totalEntries = 0;
+      aidedDomainRows.forEach(([sec, domain, cnt]) => {
+        totalEntries += cnt;
+        const r = wsSummary.addRow([sec, domain, cnt, cnt > 0 ? 'Entered' : 'No Entries']);
+        r.getCell(3).alignment = { horizontal: 'center' };
+        r.getCell(4).alignment = { horizontal: 'center' };
+      });
+
+      const totalRow = wsSummary.addRow(['TOTAL', 'All Submitted Sections (Non-Marking Form)', totalEntries, liveStatus]);
+      totalRow.getCell(3).alignment = { horizontal: 'center' };
+      totalRow.getCell(4).alignment = { horizontal: 'center' };
+      totalRow.font = { bold: true };
+      totalRow.eachCell(c => {
+        c.border = { top: { style: 'thin' }, bottom: { style: 'double' } };
+        c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFFBEB' } };
+      });
+    } else {
+      // Matrix Header
+      const matrixTitleRow = wsSummary.addRow(['EXECUTIVE SCORE SUMMARY MATRIX' + (effectiveScoreObj.hasAdjustments ? ' (Includes HoD Evaluated Marks)' : '')]);
+      wsSummary.mergeCells('A9:D9');
+      matrixTitleRow.font = { bold: true, color: { argb: 'FFFFFFFF' }, size: 10 };
+      matrixTitleRow.getCell(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF800000' } };
+      matrixTitleRow.getCell(1).alignment = { horizontal: 'center', vertical: 'middle' };
+
+      const headerRow = wsSummary.addRow(['Section', 'Assessment Domain', 'Maximum Marks', 'Evaluated Score']);
+      headerRow.font = { bold: true };
+      headerRow.eachCell(cell => {
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF1F5F9' } };
+        cell.border = { top: { style: 'thin' }, bottom: { style: 'thin' } };
+      });
+
+      const addSummaryRow = (sec, domain, max, score) => {
+        const r = wsSummary.addRow([sec, domain, max, score]);
+        r.getCell(3).alignment = { horizontal: 'center' };
+        r.getCell(4).alignment = { horizontal: 'center' };
+        return r;
+      };
+
+      addSummaryRow('Section I', 'Teaching & Learning', 50, effectiveScoreObj.section1Total);
+      addSummaryRow('Section II', 'Research Publications', 55, effectiveScoreObj.section2Total);
+      addSummaryRow('Section III', 'Patents & Innovation', 15, effectiveScoreObj.section3Total);
+      addSummaryRow('Section IV', 'Sponsored Research & Consultancy', 15, effectiveScoreObj.section4Total);
+      addSummaryRow('Section V', 'International Engagement & Rankings', 10, effectiveScoreObj.section5Total);
+      addSummaryRow('Section VI', 'Faculty Development & Professional Activities', 20, effectiveScoreObj.section6Total);
+      addSummaryRow('Section VII', 'Industry Interaction & Internship', 10, effectiveScoreObj.section7Total);
+      addSummaryRow('Section VIII', 'Student Development Activities', 5, effectiveScoreObj.section8Total);
+      addSummaryRow('Section IX', 'Institutional Development', 20, effectiveScoreObj.section9Total);
+
+      const totalRow = addSummaryRow('TOTAL SCORE', 'Cumulative Score (Sections I - IX)', 200, effectiveScoreObj.grandTotal);
+      totalRow.font = { bold: true };
+      totalRow.eachCell(c => {
+        c.border = { top: { style: 'thin' }, bottom: { style: 'double' } };
+        c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFFBEB' } };
+      });
+    }
 
     wsSummary.addRow([]);
 
@@ -2459,9 +2536,11 @@ app.get(['/api/appraisals', '/appraisals'], async (req, res) => {
       const recordIsHodSubmission = !recordIsRegistrarSubmission && !recordIsDeanSubmission && (
         Boolean(doc.isHodSubmission) || isHodEmailInSet(emailKey, hodEmailSet) || isHodDesignation(doc.designation)
       );
+      const recordIsAidedSubmission = Boolean(doc.isAidedSubmission) || isAidedFacultyRecord(doc);
       doc.isRegistrarSubmission = recordIsRegistrarSubmission;
       doc.isDeanSubmission = recordIsDeanSubmission;
       doc.isHodSubmission = recordIsHodSubmission;
+      doc.isAidedSubmission = recordIsAidedSubmission;
       if (isElevated) {
         if (
           emailKey === 'deansiddharth@gmail.com' ||
@@ -2490,6 +2569,7 @@ app.get(['/api/appraisals', '/appraisals'], async (req, res) => {
               department: doc.department,
               timeline: doc.timeline,
               appraisalStatus: 'Draft',
+              isAidedSubmission: recordIsAidedSubmission,
               isDraftPresenceOnly: true,
             });
           }
@@ -2587,7 +2667,11 @@ app.get('/api/directory/faculty', authenticateToken, async (req, res) => {
     }
 
     const faculty = await FacultyMember.find(filter).sort({ role: -1, name: 1 }).lean();
-    return res.status(200).json({ success: true, count: faculty.length, data: faculty });
+    const enrichedFaculty = faculty.map((f) => ({
+      ...f,
+      isAided: Boolean(f.isAided) || isAidedFacultyRecord(f),
+    }));
+    return res.status(200).json({ success: true, count: enrichedFaculty.length, data: enrichedFaculty });
   } catch (err) {
     console.error('❌ Failed to query faculty directory:', err.message);
     return res.status(500).json({ success: false, message: err.message });

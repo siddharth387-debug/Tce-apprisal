@@ -1,5 +1,6 @@
 import React from 'react';
 import { computeEffectiveScores, SUBSECTION_MAX_MARKS, SUBSECTION_MAX_MARKS_ARCH } from './scoringEngine.js';
+import { isAidedFacultyRecord } from './aidedFaculty.js';
 
 const KNOWN_HOD_PERSONAL_EMAILS = new Set([
   'spmcse@tce.edu',
@@ -66,6 +67,7 @@ export default function AppraisalPrintDocument({
   scores = {},
   record = {},
   bannerSrc,
+  isAided = false,
 }) {
   const submissionDate = record.submittedAt || record.createdAt
     ? new Date(record.submittedAt || record.createdAt).toLocaleDateString('en-GB', {
@@ -83,6 +85,7 @@ export default function AppraisalPrintDocument({
   const hodScores = record.hodSubsectionScores || {};
   const targetDept = user?.department || record?.department || sectionData?.department || '';
   const isArch = (targetDept || '').toUpperCase() === 'ARCH';
+  const isAidedDoc = Boolean(isAided || isAidedFacultyRecord(record) || isAidedFacultyRecord(user));
   
   // Calculate effective scores (automated + HoD manual overrides)
   const effectiveScoreObj = computeEffectiveScores(sectionData, hodScores, targetDept);
@@ -104,7 +107,7 @@ export default function AppraisalPrintDocument({
           <h4 className="text-[11px] font-bold text-[#4A1519] uppercase tracking-wide">
             {title}
           </h4>
-          {maxMarks !== null && (
+          {!isAidedDoc && maxMarks !== null && (
             <div className="text-[10px] font-bold px-2 py-0.5 rounded border border-slate-300 bg-slate-50">
               Score: <span className="text-[#4A1519]">{effMark ?? 0}</span> / {maxMarks} Marks
               {isOverridden && (
@@ -195,7 +198,7 @@ export default function AppraisalPrintDocument({
           (A Govt. Aided Autonomous Institution Affiliated to Anna University)
         </p>
         <div className="inline-block bg-[#4A1519] text-white text-[11px] font-bold px-3 py-0.5 rounded-full uppercase tracking-widest mt-1.5">
-          Faculty Performance Appraisal Report
+          {isAidedDoc ? 'Grant-in-Aid (Aided) Faculty Appraisal Report' : 'Faculty Performance Appraisal Report'}
         </div>
       </div>
 
@@ -315,6 +318,7 @@ export default function AppraisalPrintDocument({
       </div>
 
       {/* ── Executive Score Summary Matrix ────────────────────────────────── */}
+      {!isAidedDoc && (
       <div className="mb-5 break-inside-avoid">
         <div className="flex items-center justify-between mb-1.5 border-b border-slate-200 pb-0.5">
           <h3 className="text-[11px] font-black text-[#4A1519] uppercase tracking-wider">
@@ -402,12 +406,13 @@ export default function AppraisalPrintDocument({
           </tbody>
         </table>
       </div>
+      )}
 
       {/* ── Section I: Teaching & Learning ────────────────────────────────── */}
       <div className="mb-5">
         <div className="flex justify-between items-center text-slate-400 font-bold text-xs uppercase tracking-wider mb-2 border-b border-slate-100 pb-1">
           <span>SECTION I: TEACHING &amp; LEARNING</span>
-          <span>SUBTOTAL: {effectiveScoreObj.section1Total} / 50</span>
+          {!isAidedDoc && <span>SUBTOTAL: {effectiveScoreObj.section1Total} / 50</span>}
         </div>
         {renderTable('1.1 Courses Handled', [
           { key: 'courseCode', label: 'Course Code' },
@@ -457,7 +462,7 @@ export default function AppraisalPrintDocument({
             <div className="mb-3 border border-slate-300 rounded p-2 text-[10px] break-inside-avoid">
               <div className="flex justify-between items-center mb-0.5">
                 <h4 className="font-bold text-[#4A1519] uppercase">1.7 Mentoring System</h4>
-                <span className="font-bold text-slate-800">Score: {effectiveScoreObj.effectiveMap['1.7']} / 2 Marks</span>
+                {!isAidedDoc && <span className="font-bold text-slate-800">Score: {effectiveScoreObj.effectiveMap['1.7']} / 2 Marks</span>}
               </div>
               {mentoringItems.map((mItem, mIdx) => (
                 <div key={mIdx} className="border-b border-slate-200/60 pb-1.5 mb-1.5 last:border-b-0 last:pb-0 last:mb-0">
@@ -507,7 +512,7 @@ export default function AppraisalPrintDocument({
       <div className="mb-5">
         <div className="flex justify-between items-center text-slate-400 font-bold text-xs uppercase tracking-wider mb-2 border-b border-slate-100 pb-1">
           <span>SECTION II: RESEARCH PUBLICATIONS</span>
-          <span>SUBTOTAL: {effectiveScoreObj.section2Total} / 55</span>
+          {!isAidedDoc && <span>SUBTOTAL: {effectiveScoreObj.section2Total} / 55</span>}
         </div>
         {renderTable('2.1 Journal Publications (SCI / Scopus Indexed)', [
           { key: 'paperTitle', label: 'Paper Title' },
@@ -519,7 +524,7 @@ export default function AppraisalPrintDocument({
           <div className="mb-2.5 border border-slate-300 rounded p-1.5 text-[10px] break-inside-avoid flex flex-col gap-1">
             <div className="flex justify-between items-center">
               <span><strong>2.2 Citations Received (Last 3 Years):</strong> {sectionData.citationsReceived.totalCount} citations</span>
-              <span className="font-bold">Score: {effectiveScoreObj.effectiveMap['2.2']} / 8 Marks</span>
+              {!isAidedDoc && <span className="font-bold">Score: {effectiveScoreObj.effectiveMap['2.2']} / 8 Marks</span>}
             </div>
             {sectionData.citationsReceived.evidenceLink && (
               <span><a href={formatExternalLink(sectionData.citationsReceived.evidenceLink)} target="_blank" rel="noopener noreferrer" className="text-blue-700 underline font-medium cursor-pointer" style={{ color: '#1d4ed8', textDecoration: 'underline' }}>View Proof ↗</a></span>
@@ -535,7 +540,7 @@ export default function AppraisalPrintDocument({
           <div className="mb-2.5 border border-slate-300 rounded p-1.5 text-[10px] break-inside-avoid flex flex-col gap-1">
             <div className="flex justify-between items-center">
               <span><strong>2.3 Total Q1 Citations:</strong> {sectionData.q1Citations.totalCount} citations</span>
-              <span className="font-bold">Score: {effectiveScoreObj.effectiveMap['2.3']} / 7 Marks</span>
+              {!isAidedDoc && <span className="font-bold">Score: {effectiveScoreObj.effectiveMap['2.3']} / 7 Marks</span>}
             </div>
             {sectionData.q1Citations.evidenceLink && (
               <span><a href={formatExternalLink(sectionData.q1Citations.evidenceLink)} target="_blank" rel="noopener noreferrer" className="text-blue-700 underline font-medium cursor-pointer" style={{ color: '#1d4ed8', textDecoration: 'underline' }}>View Proof ↗</a></span>
@@ -581,7 +586,7 @@ export default function AppraisalPrintDocument({
       <div className="mb-5">
         <div className="flex justify-between items-center text-slate-400 font-bold text-xs uppercase tracking-wider mb-2 border-b border-slate-100 pb-1">
           <span>SECTION III: PATENTS &amp; INNOVATION</span>
-          <span>SUBTOTAL: {effectiveScoreObj.section3Total} / 15</span>
+          {!isAidedDoc && <span>SUBTOTAL: {effectiveScoreObj.section3Total} / 15</span>}
         </div>
         {renderTable('3.1 Patents Published', [
           { key: 'appNumber', label: 'Application No' },
@@ -622,7 +627,7 @@ export default function AppraisalPrintDocument({
       <div className="mb-5">
         <div className="flex justify-between items-center text-slate-400 font-bold text-xs uppercase tracking-wider mb-2 border-b border-slate-100 pb-1">
           <span>SECTION IV: SPONSORED RESEARCH &amp; CONSULTANCY</span>
-          <span>SUBTOTAL: {effectiveScoreObj.section4Total} / 15</span>
+          {!isAidedDoc && <span>SUBTOTAL: {effectiveScoreObj.section4Total} / 15</span>}
         </div>
         {renderTable('4.1 Sponsored Research Projects', [
           { key: 'projectName', label: 'Project Name' },
@@ -647,7 +652,7 @@ export default function AppraisalPrintDocument({
       <div className="mb-5">
         <div className="flex justify-between items-center text-slate-400 font-bold text-xs uppercase tracking-wider mb-2 border-b border-slate-100 pb-1">
           <span>SECTION V: INTERNATIONAL ENGAGEMENT &amp; RANKINGS</span>
-          <span>SUBTOTAL: {effectiveScoreObj.section5Total} / 10</span>
+          {!isAidedDoc && <span>SUBTOTAL: {effectiveScoreObj.section5Total} / 10</span>}
         </div>
         {renderTable('5.1 International Engagement / MoUs', [
           { key: 'institution', label: 'Partner Institution' },
@@ -687,7 +692,7 @@ export default function AppraisalPrintDocument({
       <div className="mb-5">
         <div className="flex justify-between items-center text-slate-400 font-bold text-xs uppercase tracking-wider mb-2 border-b border-slate-100 pb-1">
           <span>SECTION VI: FACULTY DEVELOPMENT &amp; PROFESSIONAL ACTIVITIES</span>
-          <span>SUBTOTAL: {effectiveScoreObj.section6Total} / 20</span>
+          {!isAidedDoc && <span>SUBTOTAL: {effectiveScoreObj.section6Total} / 20</span>}
         </div>
         {renderTable('6.1 FDP / STTP Attended', [
           { key: 'programName', label: 'Program Name' },
@@ -748,7 +753,7 @@ export default function AppraisalPrintDocument({
       <div className="mb-5">
         <div className="flex justify-between items-center text-slate-400 font-bold text-xs uppercase tracking-wider mb-2 border-b border-slate-100 pb-1">
           <span>SECTION VII: INDUSTRY INTERACTION &amp; INTERNSHIP</span>
-          <span>SUBTOTAL: {effectiveScoreObj.section7Total} / 10</span>
+          {!isAidedDoc && <span>SUBTOTAL: {effectiveScoreObj.section7Total} / 10</span>}
         </div>
         {renderTable('7.1 Partial Course Delivery by Industry Experts', [
           { key: 'courseCode', label: 'Course' },
@@ -784,7 +789,7 @@ export default function AppraisalPrintDocument({
       <div className="mb-5">
         <div className="flex justify-between items-center text-slate-400 font-bold text-xs uppercase tracking-wider mb-2 border-b border-slate-100 pb-1">
           <span>SECTION VIII: STUDENT DEVELOPMENT ACTIVITIES</span>
-          <span>SUBTOTAL: {effectiveScoreObj.section8Total} / 5</span>
+          {!isAidedDoc && <span>SUBTOTAL: {effectiveScoreObj.section8Total} / 5</span>}
         </div>
         {renderTable('8.1 Student Project Publications', [
           { key: 'studentNames', label: 'Students' },
@@ -812,7 +817,7 @@ export default function AppraisalPrintDocument({
       <div className="mb-5">
         <div className="flex justify-between items-center text-slate-400 font-bold text-xs uppercase tracking-wider mb-2 border-b border-slate-100 pb-1">
           <span>SECTION IX: INSTITUTIONAL DEVELOPMENT</span>
-          <span>SUBTOTAL: {effectiveScoreObj.section9Total} / 20</span>
+          {!isAidedDoc && <span>SUBTOTAL: {effectiveScoreObj.section9Total} / 20</span>}
         </div>
         {renderTable('9.1 Department-Level Activities', [
           { key: 'role', label: 'Role' },

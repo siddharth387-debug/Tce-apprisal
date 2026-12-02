@@ -1,6 +1,7 @@
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { computeEffectiveScores, SUBSECTION_MAX_MARKS, SUBSECTION_MAX_MARKS_ARCH } from './scoringEngine.js';
+import { isAidedFacultyRecord } from './aidedFaculty.js';
 
 const formatExternalLink = (url) => {
   if (!url || typeof url !== 'string') return '';
@@ -26,6 +27,7 @@ export const exportAppraisalToPDF = ({
   sectionData = {},
   scores = {},
   record = {},
+  isAided = false,
 }) => {
   const doc = new jsPDF({
     orientation: 'portrait',
@@ -42,6 +44,7 @@ export const exportAppraisalToPDF = ({
   const hodScores = record.hodSubsectionScores || {};
   const targetDept = user?.department || record?.department || sectionData?.department || '';
   const isArch = (targetDept || '').toUpperCase() === 'ARCH';
+  const isAidedDoc = Boolean(isAided || isAidedFacultyRecord(record) || isAidedFacultyRecord(user));
   const effectiveScoreObj = computeEffectiveScores(sectionData, hodScores, targetDept);
 
   const submissionDate = record.submittedAt || record.createdAt
@@ -79,7 +82,9 @@ export const exportAppraisalToPDF = ({
 
   // Header Pill Badge
   doc.setFillColor(74, 21, 25);
-  const pillText = isArch ? 'TSEDA ARCHITECTURE FACULTY APPRAISAL REPORT' : 'FACULTY PERFORMANCE APPRAISAL REPORT';
+  const pillText = isAidedDoc
+    ? 'GRANT-IN-AID (AIDED) FACULTY APPRAISAL REPORT'
+    : (isArch ? 'TSEDA ARCHITECTURE FACULTY APPRAISAL REPORT' : 'FACULTY PERFORMANCE APPRAISAL REPORT');
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8);
   const badgeWidth = doc.getTextWidth(pillText) + 12;
@@ -298,56 +303,58 @@ export const exportAppraisalToPDF = ({
   currentY += boxHeight + 4;
 
   // ── 3. Executive Score Summary Matrix ─────────────────────────────────────
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.5);
-  doc.setTextColor(74, 21, 25);
-  doc.text('EXECUTIVE SCORE SUMMARY MATRIX' + (effectiveScoreObj.hasAdjustments ? ' (* Includes HoD Evaluated Marks)' : ''), margin, currentY);
-  currentY += 2;
+  if (!isAidedDoc) {
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.5);
+    doc.setTextColor(74, 21, 25);
+    doc.text('EXECUTIVE SCORE SUMMARY MATRIX' + (effectiveScoreObj.hasAdjustments ? ' (* Includes HoD Evaluated Marks)' : ''), margin, currentY);
+    currentY += 2;
 
-  autoTable(doc, {
-    startY: currentY,
-    margin: { left: margin, right: margin },
-    theme: 'grid',
-    styles: {
-      fontSize: 7.5,
-      cellPadding: 1.2,
-      textColor: [30, 41, 59],
-      lineColor: [203, 213, 225],
-      lineWidth: 0.15,
-    },
-    headStyles: {
-      fillColor: [241, 245, 249],
-      textColor: [15, 23, 42],
-      fontStyle: 'bold',
-      lineColor: [203, 213, 225],
-      lineWidth: 0.15,
-    },
-    head: [['Section', 'Assessment Area', 'Max Marks', 'Evaluated Score']],
-    body: [
-      ['Section I', 'Teaching & Learning', '50', String(effectiveScoreObj.section1Total)],
-      ['Section II', 'Research Publications', '55', String(effectiveScoreObj.section2Total)],
-      ['Section III', 'Patents & Innovation', '15', String(effectiveScoreObj.section3Total)],
-      ['Section IV', 'Sponsored Research & Consultancy', '15', String(effectiveScoreObj.section4Total)],
-      ['Section V', 'International Engagement & Rankings', '10', String(effectiveScoreObj.section5Total)],
-      ['Section VI', 'Faculty Development & Professional Activities', '20', String(effectiveScoreObj.section6Total)],
-      ['Section VII', 'Industry Interaction & Internship', '10', String(effectiveScoreObj.section7Total)],
-      ['Section VIII', 'Student Development Activities', '5', String(effectiveScoreObj.section8Total)],
-      ['Section IX', 'Institutional Development', '20', String(effectiveScoreObj.section9Total)],
-      [
-        { content: 'TOTAL EVALUATED SCORE (SECTIONS I - IX):', colSpan: 2, styles: { fontStyle: 'bold', halign: 'right', textColor: [15, 23, 42] } },
-        { content: '200', styles: { fontStyle: 'bold', halign: 'center', textColor: [15, 23, 42] } },
-        { content: `${effectiveScoreObj.grandTotal} / 200`, styles: { fontStyle: 'bold', textColor: [15, 23, 42], halign: 'center' } }
-      ]
-    ],
-    columnStyles: {
-      0: { cellWidth: 26, fontStyle: 'bold' },
-      1: { cellWidth: 'auto' },
-      2: { cellWidth: 22, halign: 'center', fontStyle: 'bold' },
-      3: { cellWidth: 26, halign: 'center', fontStyle: 'bold' },
-    },
-  });
+    autoTable(doc, {
+      startY: currentY,
+      margin: { left: margin, right: margin },
+      theme: 'grid',
+      styles: {
+        fontSize: 7.5,
+        cellPadding: 1.2,
+        textColor: [30, 41, 59],
+        lineColor: [203, 213, 225],
+        lineWidth: 0.15,
+      },
+      headStyles: {
+        fillColor: [241, 245, 249],
+        textColor: [15, 23, 42],
+        fontStyle: 'bold',
+        lineColor: [203, 213, 225],
+        lineWidth: 0.15,
+      },
+      head: [['Section', 'Assessment Area', 'Max Marks', 'Evaluated Score']],
+      body: [
+        ['Section I', 'Teaching & Learning', '50', String(effectiveScoreObj.section1Total)],
+        ['Section II', 'Research Publications', '55', String(effectiveScoreObj.section2Total)],
+        ['Section III', 'Patents & Innovation', '15', String(effectiveScoreObj.section3Total)],
+        ['Section IV', 'Sponsored Research & Consultancy', '15', String(effectiveScoreObj.section4Total)],
+        ['Section V', 'International Engagement & Rankings', '10', String(effectiveScoreObj.section5Total)],
+        ['Section VI', 'Faculty Development & Professional Activities', '20', String(effectiveScoreObj.section6Total)],
+        ['Section VII', 'Industry Interaction & Internship', '10', String(effectiveScoreObj.section7Total)],
+        ['Section VIII', 'Student Development Activities', '5', String(effectiveScoreObj.section8Total)],
+        ['Section IX', 'Institutional Development', '20', String(effectiveScoreObj.section9Total)],
+        [
+          { content: 'TOTAL EVALUATED SCORE (SECTIONS I - IX):', colSpan: 2, styles: { fontStyle: 'bold', halign: 'right', textColor: [15, 23, 42] } },
+          { content: '200', styles: { fontStyle: 'bold', halign: 'center', textColor: [15, 23, 42] } },
+          { content: `${effectiveScoreObj.grandTotal} / 200`, styles: { fontStyle: 'bold', textColor: [15, 23, 42], halign: 'center' } }
+        ]
+      ],
+      columnStyles: {
+        0: { cellWidth: 26, fontStyle: 'bold' },
+        1: { cellWidth: 'auto' },
+        2: { cellWidth: 22, halign: 'center', fontStyle: 'bold' },
+        3: { cellWidth: 26, halign: 'center', fontStyle: 'bold' },
+      },
+    });
 
-  currentY = doc.lastAutoTable.finalY + 4;
+    currentY = doc.lastAutoTable.finalY + 4;
+  }
 
   // ── Helper: Render Section Subtitle ───────────────────────────────────────
   const renderSectionHeader = (sectionTitle, sectionScore, sectionMax) => {
@@ -364,8 +371,10 @@ export const exportAppraisalToPDF = ({
     doc.setFontSize(8.5);
     doc.setTextColor(71, 85, 105); // slate-600
     doc.text(sectionTitle.toUpperCase(), margin, currentY);
-    doc.setTextColor(30, 41, 59); // slate-800
-    doc.text(`SUBTOTAL: ${sectionScore} / ${sectionMax}`, pageWidth - margin, currentY, { align: 'right' });
+    if (!isAidedDoc) {
+      doc.setTextColor(30, 41, 59); // slate-800
+      doc.text(`SUBTOTAL: ${sectionScore} / ${sectionMax}`, pageWidth - margin, currentY, { align: 'right' });
+    }
     currentY += 4.5;
   };
 
@@ -393,7 +402,7 @@ export const exportAppraisalToPDF = ({
     doc.text(title.toUpperCase(), margin, currentY);
 
     // Score Pill Badge on Right (Identical to CSS Component)
-    if (max !== null) {
+    if (max !== null && !isAidedDoc) {
       const scoreStr = `${effMark ?? 0}`;
       const maxStr = ` / ${max} Marks${isOverridden ? ` (HoD: ${effMark}, Auto: ${autoMark})` : ''}`;
       const fullPillStr = `Score: ${scoreStr}${maxStr}`;
@@ -537,27 +546,29 @@ export const exportAppraisalToPDF = ({
     doc.setTextColor(74, 21, 25);
     doc.text('1.7 MENTORING SYSTEM', margin, currentY);
 
-    const mScoreStr = `${effectiveScoreObj.effectiveMap['1.7'] ?? 0}`;
-    const mPillStr = `Score: ${mScoreStr} / 2 Marks`;
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(7);
-    const mTextWidth = doc.getTextWidth(mPillStr);
-    const mPillWidth = mTextWidth + 6;
-    const mPillX = pageWidth - margin - mPillWidth;
-    const mPillY = currentY - 3.2;
+    if (!isAidedDoc) {
+      const mScoreStr = `${effectiveScoreObj.effectiveMap['1.7'] ?? 0}`;
+      const mPillStr = `Score: ${mScoreStr} / 2 Marks`;
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(7);
+      const mTextWidth = doc.getTextWidth(mPillStr);
+      const mPillWidth = mTextWidth + 6;
+      const mPillX = pageWidth - margin - mPillWidth;
+      const mPillY = currentY - 3.2;
 
-    doc.setFillColor(248, 250, 252);
-    doc.setDrawColor(203, 213, 225);
-    doc.setLineWidth(0.2);
-    doc.roundedRect(mPillX, mPillY, mPillWidth, 4.2, 0.8, 0.8, 'FD');
+      doc.setFillColor(248, 250, 252);
+      doc.setDrawColor(203, 213, 225);
+      doc.setLineWidth(0.2);
+      doc.roundedRect(mPillX, mPillY, mPillWidth, 4.2, 0.8, 0.8, 'FD');
 
-    doc.setTextColor(71, 85, 105);
-    doc.text('Score: ', mPillX + 3, currentY);
-    const mScoreOff = mPillX + 3 + doc.getTextWidth('Score: ');
-    doc.setTextColor(74, 21, 25);
-    doc.text(mScoreStr, mScoreOff, currentY);
-    doc.setTextColor(71, 85, 105);
-    doc.text(' / 2 Marks', mScoreOff + doc.getTextWidth(mScoreStr), currentY);
+      doc.setTextColor(71, 85, 105);
+      doc.text('Score: ', mPillX + 3, currentY);
+      const mScoreOff = mPillX + 3 + doc.getTextWidth('Score: ');
+      doc.setTextColor(74, 21, 25);
+      doc.text(mScoreStr, mScoreOff, currentY);
+      doc.setTextColor(71, 85, 105);
+      doc.text(' / 2 Marks', mScoreOff + doc.getTextWidth(mScoreStr), currentY);
+    }
     currentY += 2;
 
     autoTable(doc, {
@@ -612,8 +623,21 @@ export const exportAppraisalToPDF = ({
       theme: 'grid',
       styles: { fontSize: 7, cellPadding: 1.2, textColor: [30, 41, 59], lineColor: [203, 213, 225], lineWidth: 0.15 },
       headStyles: { fillColor: [255, 255, 255], textColor: [148, 163, 184], fontStyle: 'bold', lineColor: [203, 213, 225], lineWidth: 0.15 },
-      head: [['Citation Metric', 'Count', 'Score Awarded', 'Evidence Link']],
-      body: [
+      head: [isAidedDoc
+        ? ['Citation Metric', 'Count', 'Evidence Link']
+        : ['Citation Metric', 'Count', 'Score Awarded', 'Evidence Link']],
+      body: isAidedDoc ? [
+        [
+          '2.2 Citations Received (Last 3 Years)',
+          String(sectionData.citationsReceived?.totalCount || '0'),
+          citUrl ? { content: 'View Proof', rawUrl: citUrl, isEvidenceLink: true } : '-'
+        ],
+        [
+          '2.3 Total Q1 Citations',
+          String(sectionData.q1Citations?.totalCount || '0'),
+          q1Url ? { content: 'View Proof', rawUrl: q1Url, isEvidenceLink: true } : '-'
+        ]
+      ] : [
         [
           '2.2 Citations Received (Last 3 Years)',
           String(sectionData.citationsReceived?.totalCount || '0'),
@@ -934,7 +958,7 @@ export const exportIqacRosterPDF = ({
     (r.department || 'CSE').toUpperCase(),
     r.timeline || timeline,
     r.submittedAt || r.createdAt ? new Date(r.submittedAt || r.createdAt).toLocaleDateString('en-GB') : '—',
-    `${r.convertedScore || 0} / 200`,
+    isAidedFacultyRecord(r) ? 'Aided (Non-Marking)' : `${r.convertedScore || 0} / 200`,
     ((r.iqacStatus || '').toUpperCase().includes('IQAC') || (r.appraisalStatus || '').toUpperCase().includes('IQAC')) ? 'IQAC Verified' : (r.appraisalStatus || 'Pending')
   ]);
 

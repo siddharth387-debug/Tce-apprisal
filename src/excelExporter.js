@@ -1,6 +1,7 @@
 import ExcelJS from 'exceljs';
 import { saveAs } from 'file-saver';
 import { computeEffectiveScores, SUBSECTION_MAX_MARKS } from './scoringEngine.js';
+import { isAidedFacultyRecord } from './aidedFaculty.js';
 
 export const exportAppraisalToExcel = async ({
   user,
@@ -9,10 +10,12 @@ export const exportAppraisalToExcel = async ({
   sectionData = {},
   scores = {},
   record = {},
+  isAided = false,
 }) => {
   const userRole = roleParam || user?.role || 'Faculty';
   const isPrincipalOrAdmin = userRole === 'Principal' || userRole === 'Admin';
   const isHod = userRole === 'HOD';
+  const isAidedDoc = Boolean(isAided || isAidedFacultyRecord(record) || isAidedFacultyRecord(user));
 
   const workbook = new ExcelJS.Workbook();
   workbook.creator = 'TCE Appraisal System';
@@ -64,7 +67,11 @@ export const exportAppraisalToExcel = async ({
   wsSummary.addRow(['Faculty Name:', user?.name || 'Faculty Member', 'Academic Year:', timeline || '2024-2025']);
   wsSummary.addRow(['Email Address:', user?.email || '—', 'Date Generated:', new Date().toLocaleDateString('en-GB')]);
   wsSummary.addRow(['Designation:', record?.designation || user?.designation || (user?.role === 'HOD' ? 'Professor & Head (HOD)' : 'Assistant Professor'), 'Status:', liveStatus]);
-  wsSummary.addRow(['Grand Total Score:', `${effectiveScoreObj.grandTotal} / 200 Marks`, 'Percentage:', `${((effectiveScoreObj.grandTotal / 200) * 100).toFixed(1)}%`]);
+  if (isAidedDoc) {
+    wsSummary.addRow(['Appraisal Category:', 'Grant-in-Aid (Aided — Non-Marking)', 'Department:', record?.department || user?.department || sectionData?.department || '—']);
+  } else {
+    wsSummary.addRow(['Grand Total Score:', `${effectiveScoreObj.grandTotal} / 200 Marks`, 'Percentage:', `${((effectiveScoreObj.grandTotal / 200) * 100).toFixed(1)}%`]);
+  }
 
   [4, 5, 6, 7].forEach(r => {
     wsSummary.getCell(`A${r}`).font = { bold: true, color: { argb: 'FF475569' } };
@@ -73,43 +80,97 @@ export const exportAppraisalToExcel = async ({
 
   wsSummary.addRow([]); // Blank
 
-  // Matrix Header
-  const matrixTitleRow = wsSummary.addRow(['EXECUTIVE SCORE SUMMARY MATRIX' + (effectiveScoreObj.hasAdjustments ? ' (Includes HoD Evaluated Marks)' : '')]);
-  wsSummary.mergeCells(`A9:D9`);
-  matrixTitleRow.font = { bold: true, color: { argb: 'FFFFFFFF' }, size: 11 };
-  matrixTitleRow.getCell(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF800000' } };
-  matrixTitleRow.getCell(1).alignment = { horizontal: 'center', vertical: 'middle' };
+  if (isAidedDoc) {
+    const summaryTitleRow = wsSummary.addRow(['SECTION SUBMISSION SUMMARY']);
+    wsSummary.mergeCells(`A9:D9`);
+    summaryTitleRow.font = { bold: true, color: { argb: 'FFFFFFFF' }, size: 11 };
+    summaryTitleRow.getCell(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF800000' } };
+    summaryTitleRow.getCell(1).alignment = { horizontal: 'center', vertical: 'middle' };
 
-  const headerRow = wsSummary.addRow(['Section', 'Assessment Domain', 'Maximum Marks', 'Evaluated Score']);
-  headerRow.font = { bold: true };
-  headerRow.eachCell(cell => {
-    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF1F5F9' } };
-    cell.border = { top: { style: 'thin' }, bottom: { style: 'thin' } };
-  });
+    const headerRow = wsSummary.addRow(['Section', 'Assessment Domain', 'Entries Submitted', 'Status']);
+    headerRow.font = { bold: true };
+    headerRow.eachCell(cell => {
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF1F5F9' } };
+      cell.border = { top: { style: 'thin' }, bottom: { style: 'thin' } };
+    });
 
-  const addSummaryRow = (sec, domain, max, score) => {
-    const r = wsSummary.addRow([sec, domain, max, score]);
-    r.getCell(3).alignment = { horizontal: 'center' };
-    r.getCell(4).alignment = { horizontal: 'center' };
-    return r;
-  };
+    const countKeys = (keys) => keys.reduce((sum, key) => {
+      const val = sectionData?.[key];
+      if (Array.isArray(val)) {
+        return sum + val.filter((item) => item && typeof item === 'object' && Object.entries(item).some(([k, v]) => k !== 'id' && k !== '_id' && v !== null && v !== undefined && String(v).trim() !== '')).length;
+      }
+      if (val && typeof val === 'object' && val.totalCount && Number(val.totalCount) > 0) return sum + 1;
+      return sum;
+    }, 0);
 
-  addSummaryRow('Section I', 'Teaching & Learning', 50, effectiveScoreObj.section1Total);
-  addSummaryRow('Section II', 'Research Publications', 55, effectiveScoreObj.section2Total);
-  addSummaryRow('Section III', 'Patents & Innovation', 15, effectiveScoreObj.section3Total);
-  addSummaryRow('Section IV', 'Sponsored Research & Consultancy', 15, effectiveScoreObj.section4Total);
-  addSummaryRow('Section V', 'International Engagement & Rankings', 10, effectiveScoreObj.section5Total);
-  addSummaryRow('Section VI', 'Faculty Development & Professional Activities', 20, effectiveScoreObj.section6Total);
-  addSummaryRow('Section VII', 'Industry Interaction & Internship', 10, effectiveScoreObj.section7Total);
-  addSummaryRow('Section VIII', 'Student Development Activities', 5, effectiveScoreObj.section8Total);
-  addSummaryRow('Section IX', 'Institutional Development', 20, effectiveScoreObj.section9Total);
-  
-  const totalRow = addSummaryRow('TOTAL SCORE', 'Cumulative Score (Sections I - IX)', 200, effectiveScoreObj.grandTotal);
-  totalRow.font = { bold: true };
-  totalRow.eachCell(c => {
-    c.border = { top: { style: 'thin' }, bottom: { style: 'double' } };
-    c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFFBEB' } };
-  });
+    const aidedDomains = [
+      ['Section I', 'Teaching & Learning', ['coursesHandled', 'courseFiles', 'coursesDesigned', 'valueAdded', 'innovativeMethods', 'studioPedagogy', 'educationalTours', 'academicCollaborations', 'mentoring', 'certifications', 'studentFeedback', 'resultAnalysis', 'coAttainment']],
+      ['Section II', 'Research Publications', ['journalPapers', 'citationsReceived', 'q1Citations', 'bookPublications', 'conferencePapers', 'researchCollaborations', 'creativeScholarship', 'phdRegistered', 'phdAwarded']],
+      ['Section III', 'Patents & Innovation', ['patentsPublished', 'patentsGranted', 'transferOfTechnology', 'prototypesDeveloped', 'hackathonPrizes', 'designPatents']],
+      ['Section IV', 'Sponsored Research & Consultancy', ['researchProjects', 'consultancyProjects']],
+      ['Section V', 'International Engagement & Rankings', ['internationalEngagement', 'visitingPositions', 'foreignFaculty', 'reputationSurvey', 'nirfSurvey', 'internationalDesignStudio']],
+      ['Section VI', 'Faculty Development & Professional Activities', ['fdpAttended', 'programsOrganized', 'resourcePerson', 'professionalMembership', 'editorialBoard', 'moocDeveloped']],
+      ['Section VII', 'Industry Interaction & Internship', ['partialDelivery', 'industrialVisits', 'facultyInternships', 'employerEngagement']],
+      ['Section VIII', 'Student Development Activities', ['projectPublications', 'hackathonMentoring', 'startupSupport', 'studentExhibitions']],
+      ['Section IX', 'Institutional Development', ['deptActivities', 'collegeActivities', 'adminResponsibilities']],
+    ];
+
+    let totalEntries = 0;
+    aidedDomains.forEach(([sec, domain, keys]) => {
+      const cnt = countKeys(keys);
+      totalEntries += cnt;
+      const r = wsSummary.addRow([sec, domain, cnt, cnt > 0 ? 'Entered' : 'No Entries']);
+      r.getCell(3).alignment = { horizontal: 'center' };
+      r.getCell(4).alignment = { horizontal: 'center' };
+    });
+
+    const totalRow = wsSummary.addRow(['TOTAL', 'All Submitted Sections (Non-Marking Form)', totalEntries, liveStatus]);
+    totalRow.getCell(3).alignment = { horizontal: 'center' };
+    totalRow.getCell(4).alignment = { horizontal: 'center' };
+    totalRow.font = { bold: true };
+    totalRow.eachCell(c => {
+      c.border = { top: { style: 'thin' }, bottom: { style: 'double' } };
+      c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFFBEB' } };
+    });
+  } else {
+    // Matrix Header
+    const matrixTitleRow = wsSummary.addRow(['EXECUTIVE SCORE SUMMARY MATRIX' + (effectiveScoreObj.hasAdjustments ? ' (Includes HoD Evaluated Marks)' : '')]);
+    wsSummary.mergeCells(`A9:D9`);
+    matrixTitleRow.font = { bold: true, color: { argb: 'FFFFFFFF' }, size: 11 };
+    matrixTitleRow.getCell(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF800000' } };
+    matrixTitleRow.getCell(1).alignment = { horizontal: 'center', vertical: 'middle' };
+
+    const headerRow = wsSummary.addRow(['Section', 'Assessment Domain', 'Maximum Marks', 'Evaluated Score']);
+    headerRow.font = { bold: true };
+    headerRow.eachCell(cell => {
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF1F5F9' } };
+      cell.border = { top: { style: 'thin' }, bottom: { style: 'thin' } };
+    });
+
+    const addSummaryRow = (sec, domain, max, score) => {
+      const r = wsSummary.addRow([sec, domain, max, score]);
+      r.getCell(3).alignment = { horizontal: 'center' };
+      r.getCell(4).alignment = { horizontal: 'center' };
+      return r;
+    };
+
+    addSummaryRow('Section I', 'Teaching & Learning', 50, effectiveScoreObj.section1Total);
+    addSummaryRow('Section II', 'Research Publications', 55, effectiveScoreObj.section2Total);
+    addSummaryRow('Section III', 'Patents & Innovation', 15, effectiveScoreObj.section3Total);
+    addSummaryRow('Section IV', 'Sponsored Research & Consultancy', 15, effectiveScoreObj.section4Total);
+    addSummaryRow('Section V', 'International Engagement & Rankings', 10, effectiveScoreObj.section5Total);
+    addSummaryRow('Section VI', 'Faculty Development & Professional Activities', 20, effectiveScoreObj.section6Total);
+    addSummaryRow('Section VII', 'Industry Interaction & Internship', 10, effectiveScoreObj.section7Total);
+    addSummaryRow('Section VIII', 'Student Development Activities', 5, effectiveScoreObj.section8Total);
+    addSummaryRow('Section IX', 'Institutional Development', 20, effectiveScoreObj.section9Total);
+    
+    const totalRow = addSummaryRow('TOTAL SCORE', 'Cumulative Score (Sections I - IX)', 200, effectiveScoreObj.grandTotal);
+    totalRow.font = { bold: true };
+    totalRow.eachCell(c => {
+      c.border = { top: { style: 'thin' }, bottom: { style: 'double' } };
+      c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFFBEB' } };
+    });
+  }
 
   wsSummary.addRow([]);
   

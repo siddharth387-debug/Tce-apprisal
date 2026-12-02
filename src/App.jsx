@@ -22,6 +22,11 @@ import AppDateInput, {
 } from './AppDateInput.jsx';
 import AppLinkInput, { parseLink } from './AppLinkInput.jsx';
 import { API_BASE_URL } from './apiBase.js';
+import {
+  isAidedFacultyRecord,
+  AIDED_SECTION_SUBTITLES,
+  getAidedSubsectionDescription,
+} from './aidedFaculty.js';
 
 // ── Module-level constants ────────────────────────────────────────────────────
 
@@ -648,6 +653,8 @@ export const AppraisalFormContext = React.createContext({
   setActiveSubsection: () => {},
   hackathonPrizes: [],
   hackathonMentoring: [],
+  hideMarkingScheme: false,
+  isArch: false,
 });
 
 const DEFAULT_ONLY_KEYS = new Set(['id', 'role', 'type', 'category', 'mode', 'status', 'level', 'evidenceSubmitted', 'approval', 'compliance']);
@@ -2328,6 +2335,8 @@ function DynamicArraySection({
   const effectiveActiveSub = activeSubsection || formContext.activeSubsection;
   const effectiveSetActiveSub = setActiveSubsection || formContext.setActiveSubsection;
   const subKey = title ? title.match(/^(\d+\.\d+(\.\d+)?)/)?.[1] : null;
+  const hideMarkingScheme = Boolean(formContext.hideMarkingScheme);
+  const formIsArch = Boolean(formContext.isArch);
 
   const effectiveCalendarType = useMemo(() => {
     if (subKey && ['3.3', '3.4', '3.5'].includes(subKey)) {
@@ -2643,7 +2652,10 @@ function DynamicArraySection({
             ) : (
               (column.options || []).map((option) => {
                 const optValue = typeof option === 'object' && option !== null ? option.value : option;
-                const optLabel = typeof option === 'object' && option !== null ? option.label : option;
+                const rawLabel = typeof option === 'object' && option !== null ? option.label : option;
+                const optLabel = hideMarkingScheme
+                  ? String(rawLabel).replace(/\s*\(\d+\s*marks?\)/gi, '').trim()
+                  : rawLabel;
                 return (
                   <option key={optValue} value={optValue}>
                     {optLabel}
@@ -2826,7 +2838,7 @@ function DynamicArraySection({
             <p className="text-sm font-bold uppercase tracking-wide text-gray-700">
               {title}
             </p>
-            {maxScore !== undefined && (
+            {!hideMarkingScheme && maxScore !== undefined && (
               <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-extrabold bg-[#4A1519]/10 text-[#4A1519] border border-[#4A1519]/20 shadow-xs whitespace-nowrap">
                 Subtotal: {subScore ?? 0} / {maxScore}
               </span>
@@ -2843,7 +2855,7 @@ function DynamicArraySection({
             )}
           </div>
           <span className="text-[11px] text-gray-500 font-medium mt-0.5 block tracking-wide italic normal-case break-words">
-            {subtitle}
+            {hideMarkingScheme ? (getAidedSubsectionDescription(subKey, formIsArch) || subtitle) : subtitle}
           </span>
         </div>
 
@@ -2888,11 +2900,11 @@ function DynamicArraySection({
               <div className="mb-2 flex items-center justify-between gap-2">
                 <span className="text-xs font-semibold text-slate-700 truncate">
                   Entry {index + 1}
-                  {row.tier ? ` • ${row.tier} (${row.tier === 'Q1' ? '6 marks' : row.tier === 'Q2' ? '4 marks' : '2 marks'})` : ''}
-                  {row.type && ['Book (Author)', 'Chapter', 'Editor'].includes(row.type) ? ` • ${row.type} (${row.type === 'Book (Author)' ? '5 marks' : '2 marks'})` : ''}
-                  {title && title.includes('2.5') && isNonEmpty(row.paperTitle) ? ' • 1 mark' : ''}
-                  {title && title.includes('2.7') && isNonEmpty(row.scholarName) ? ' • 1 mark' : ''}
-                  {title && title.includes('2.8') && isNonEmpty(row.scholarName) ? ' • 3 marks' : ''}
+                  {row.tier ? (hideMarkingScheme ? ` • ${row.tier}` : ` • ${row.tier} (${row.tier === 'Q1' ? '6 marks' : row.tier === 'Q2' ? '4 marks' : '2 marks'})`) : ''}
+                  {row.type && ['Book (Author)', 'Chapter', 'Editor'].includes(row.type) ? (hideMarkingScheme ? ` • ${row.type}` : ` • ${row.type} (${row.type === 'Book (Author)' ? '5 marks' : '2 marks'})`) : ''}
+                  {!hideMarkingScheme && title && title.includes('2.5') && isNonEmpty(row.paperTitle) ? ' • 1 mark' : ''}
+                  {!hideMarkingScheme && title && title.includes('2.7') && isNonEmpty(row.scholarName) ? ' • 1 mark' : ''}
+                  {!hideMarkingScheme && title && title.includes('2.8') && isNonEmpty(row.scholarName) ? ' • 3 marks' : ''}
                 </span>
                 {showRemove !== false && onRemove ? (
                   <button
@@ -3243,6 +3255,7 @@ function DetailedReviewView({ appraisal, onClose, hodControls, principalControls
   if (!appraisal) return null;
   const facultyName = appraisal.facultyName || appraisal.name || "Faculty Member";
   const facultyEmail = appraisal.facultyEmail || appraisal.email || "";
+  const isAidedRecord = isAidedFacultyRecord(appraisal);
   const isHodDraftViewOnly = Boolean(
     isHodView && String(appraisal?.appraisalStatus || '').toUpperCase().trim() === 'DRAFT'
   );
@@ -3411,6 +3424,38 @@ function DetailedReviewView({ appraisal, onClose, hodControls, principalControls
     const autoScore = effectiveScoreObj.autoMap[subKey] ?? 0;
     const effScore = effectiveScoreObj.effectiveMap[subKey] ?? autoScore;
     const isOverridden = effScore !== autoScore;
+
+    if (isAidedRecord) {
+      if (isIqacView || !hodControls || isHodDraftViewOnly) {
+        if (appraisal.subsectionRemarks?.[subKey]) {
+          return (
+            <div className="mt-2 bg-white/90 border border-amber-200/80 rounded-md px-2.5 py-1.5 text-xs text-amber-900 font-medium flex items-center gap-1.5">
+              <span className="font-bold text-[#4A1519] shrink-0 whitespace-nowrap">
+                HOD Remark:
+              </span>
+              <span>"{appraisal.subsectionRemarks[subKey]}"</span>
+            </div>
+          );
+        }
+        return null;
+      }
+      return (
+        <div className="mt-2.5 bg-gradient-to-r from-amber-50/90 to-orange-50/60 border border-amber-200 rounded-lg p-2.5 sm:p-3">
+          <div className="flex-1 min-w-0 flex items-center gap-2">
+            <label className="text-[11px] font-bold uppercase tracking-wider text-[#4A1519] shrink-0 whitespace-nowrap">
+              Remarks:
+            </label>
+            <input
+              type="text"
+              value={hodControls.subsectionRemarks?.[subKey] || ''}
+              onChange={(e) => hodControls.onSubsectionRemarkChange(subKey, e.target.value)}
+              placeholder="Remarks"
+              className="w-full text-xs px-2.5 py-1.5 bg-white border border-amber-200 rounded-md outline-none focus:border-[#4A1519] focus:ring-1 focus:ring-[#4A1519]/20 text-slate-800"
+            />
+          </div>
+        </div>
+      );
+    }
 
     if (isIqacView) {
       if (appraisal.subsectionRemarks?.[subKey]) {
@@ -3702,14 +3747,14 @@ function DetailedReviewView({ appraisal, onClose, hodControls, principalControls
       const maxMark = activeMaxMarks[subKey] || 10;
       const autoScore = effectiveScoreObj.autoMap[subKey] ?? 0;
       const effScore = effectiveScoreObj.effectiveMap[subKey] ?? autoScore;
-      const hasRowMarks = !isIqacView && ['2.1', '2.4', '2.5', '2.7', '2.8'].includes(subKey);
+      const hasRowMarks = !isIqacView && !isAidedRecord && ['2.1', '2.4', '2.5', '2.7', '2.8'].includes(subKey);
       return (
         <div key={label} className="rounded-lg border border-slate-100 bg-slate-50 p-2.5 mb-2">
           <div className="flex items-center justify-between mb-1.5">
             <p className="text-[11px] font-bold uppercase tracking-wider text-slate-600">
               {label}
             </p>
-            {isIqacView && (
+            {isIqacView && !isAidedRecord && (
               <span className="text-xs font-bold text-[#4A1519]">
                 Score: <span className="font-black">{effScore} / {maxMark}</span>
               </span>
@@ -3802,13 +3847,18 @@ function DetailedReviewView({ appraisal, onClose, hodControls, principalControls
       <div className="relative w-full max-w-6xl max-h-[92vh] bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-y-auto p-3 sm:p-6 space-y-4 flex flex-col">
       <div className="flex flex-col sm:flex-row items-start justify-between gap-3 border-b border-slate-100 pb-3">
         <div className="w-full sm:w-auto">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <p className="text-xs font-bold uppercase tracking-wider text-[#4A1519]">
               Submission Detail View
             </p>
             {appraisal.timeline && (
               <span className="px-2 py-0.5 rounded-full text-[10.5px] font-black bg-[#4A1519] text-white shadow-xs">
                 📅 {appraisal.timeline}
+              </span>
+            )}
+            {isAidedRecord && (
+              <span className="px-2.5 py-0.5 rounded-full text-[10.5px] font-bold bg-teal-100 text-teal-900 border border-teal-300 shadow-xs">
+                🏛️ Grant-in-Aid (Aided • Non-Marking)
               </span>
             )}
           </div>
@@ -3820,6 +3870,7 @@ function DetailedReviewView({ appraisal, onClose, hodControls, principalControls
           <p className="mt-0.5 text-sm font-bold text-slate-800">
             {facultyName} <span className="text-xs font-normal text-slate-500">({facultyEmail})</span>
           </p>
+          {!isAidedRecord && (
           <div className="mt-1.5 flex flex-wrap items-center gap-2 sm:gap-3">
             {isIqacView ? (
               <div className="bg-[#4A1519]/10 px-2.5 py-1 rounded text-xs font-bold text-[#4A1519]">
@@ -3845,6 +3896,7 @@ function DetailedReviewView({ appraisal, onClose, hodControls, principalControls
               </>
             )}
           </div>
+          )}
           {appraisal.iqacAuditRemarks && (
             <div className="mt-2 text-xs font-semibold text-blue-900 bg-blue-50 border border-blue-200 px-3 py-1.5 rounded-lg flex items-center gap-1.5">
               <span>📊</span>
@@ -3862,6 +3914,7 @@ function DetailedReviewView({ appraisal, onClose, hodControls, principalControls
                 sectionData: fullData,
                 scores: effectiveScoreObj,
                 record: appraisal,
+                isAided: isAidedRecord,
               });
             }}
             className="text-[11px] py-1 px-2.5 h-7 bg-white border border-[#4A1519] text-[#4A1519] hover:bg-[#4A1519] hover:text-white rounded-md font-medium shadow-xs transition flex items-center gap-1"
@@ -3879,6 +3932,7 @@ function DetailedReviewView({ appraisal, onClose, hodControls, principalControls
                   sectionData: fullData,
                   scores: effectiveScoreObj,
                   record: appraisal,
+                  isAided: isAidedRecord,
                 });
               } else {
                 window.print();
@@ -3898,6 +3952,7 @@ function DetailedReviewView({ appraisal, onClose, hodControls, principalControls
                 sectionData: fullData,
                 scores: effectiveScoreObj,
                 record: appraisal,
+                isAided: isAidedRecord,
               });
             }}
             className="text-[11px] py-1 px-2.5 h-7 bg-white border border-emerald-600 text-emerald-700 hover:bg-emerald-600 hover:text-white rounded-md font-medium shadow-xs transition flex items-center gap-1"
@@ -4017,9 +4072,11 @@ function DetailedReviewView({ appraisal, onClose, hodControls, principalControls
         >
           <h4 className="text-xs font-black uppercase tracking-wider text-[#4A1519]">SECTION I: Teaching &amp; Learning</h4>
           <div className="flex items-center gap-2">
-            <span className="text-xs font-bold text-slate-700">
-              {isIqacView ? `${scoreObj.total || 0} / 50` : `Subtotal: ${scoreObj.total || 0} / 50`}
-            </span>
+            {!isAidedRecord && (
+              <span className="text-xs font-bold text-slate-700">
+                {isIqacView ? `${scoreObj.total || 0} / 50` : `Subtotal: ${scoreObj.total || 0} / 50`}
+              </span>
+            )}
             <svg
               className={`w-4 h-4 text-slate-500 transition-transform duration-200 ${expandedSections['section1'] ? 'rotate-180' : ''}`}
               fill="none"
@@ -4050,7 +4107,7 @@ function DetailedReviewView({ appraisal, onClose, hodControls, principalControls
                       <p className="text-[11px] font-bold uppercase tracking-wider text-slate-600">
                         1.7 Mentoring System
                       </p>
-                      {isIqacView && (
+                      {!isAidedRecord && isIqacView && (
                         <span className="text-xs font-bold text-[#4A1519]">
                           Score: <span className="font-black">{eff1_7} / {max1_7}</span>
                         </span>
@@ -4088,9 +4145,11 @@ function DetailedReviewView({ appraisal, onClose, hodControls, principalControls
         >
           <h4 className="text-xs font-black uppercase tracking-wider text-[#4A1519]">SECTION II: Research Publications</h4>
           <div className="flex items-center gap-2">
-            <span className="text-xs font-bold text-slate-700">
-              {isIqacView ? `${scoreObj.section2Total || 0} / 55` : `Subtotal: ${scoreObj.section2Total || 0} / 55`}
-            </span>
+            {!isAidedRecord && (
+              <span className="text-xs font-bold text-slate-700">
+                {isIqacView ? `${scoreObj.section2Total || 0} / 55` : `Subtotal: ${scoreObj.section2Total || 0} / 55`}
+              </span>
+            )}
             <svg
               className={`w-4 h-4 text-slate-500 transition-transform duration-200 ${expandedSections['section2'] ? 'rotate-180' : ''}`}
               fill="none"
@@ -4123,7 +4182,7 @@ function DetailedReviewView({ appraisal, onClose, hodControls, principalControls
                           </a>
                         )}
                       </div>
-                      {isIqacView && (
+                      {!isAidedRecord && isIqacView && (
                         <span className="text-xs font-bold text-[#4A1519]">
                           Score: <span className="font-black">{eff2_2} / {max2_2}</span>
                         </span>
@@ -4139,7 +4198,7 @@ function DetailedReviewView({ appraisal, onClose, hodControls, principalControls
                           </a>
                         )}
                       </div>
-                      {isIqacView && (
+                      {!isAidedRecord && isIqacView && (
                         <span className="text-xs font-bold text-[#4A1519]">
                           Score: <span className="font-black">{eff2_3} / {max2_3}</span>
                         </span>
@@ -4163,9 +4222,11 @@ function DetailedReviewView({ appraisal, onClose, hodControls, principalControls
         >
           <h4 className="text-xs font-black uppercase tracking-wider text-[#4A1519]">SECTION III: Patents and Innovation</h4>
           <div className="flex items-center gap-2">
-            <span className="text-xs font-bold text-slate-700">
-              {isIqacView ? `${scoreObj.section3Total || 0} / 15` : `Subtotal: ${scoreObj.section3Total || 0} / 15`}
-            </span>
+            {!isAidedRecord && (
+              <span className="text-xs font-bold text-slate-700">
+                {isIqacView ? `${scoreObj.section3Total || 0} / 15` : `Subtotal: ${scoreObj.section3Total || 0} / 15`}
+              </span>
+            )}
             <svg
               className={`w-4 h-4 text-slate-500 transition-transform duration-200 ${expandedSections['section3'] ? 'rotate-180' : ''}`}
               fill="none"
@@ -4195,9 +4256,11 @@ function DetailedReviewView({ appraisal, onClose, hodControls, principalControls
         >
           <h4 className="text-xs font-black uppercase tracking-wider text-[#4A1519]">SECTION IV: Sponsored Research and Consultancy</h4>
           <div className="flex items-center gap-2">
-            <span className="text-xs font-bold text-slate-700">
-              {isIqacView ? `${scoreObj.section4Total || 0} / 15` : `Subtotal: ${scoreObj.section4Total || 0} / 15`}
-            </span>
+            {!isAidedRecord && (
+              <span className="text-xs font-bold text-slate-700">
+                {isIqacView ? `${scoreObj.section4Total || 0} / 15` : `Subtotal: ${scoreObj.section4Total || 0} / 15`}
+              </span>
+            )}
             <svg
               className={`w-4 h-4 text-slate-500 transition-transform duration-200 ${expandedSections['section4'] ? 'rotate-180' : ''}`}
               fill="none"
@@ -4227,9 +4290,11 @@ function DetailedReviewView({ appraisal, onClose, hodControls, principalControls
         >
           <h4 className="text-xs font-black uppercase tracking-wider text-[#4A1519]">SECTION V: International Engagement &amp; Rankings</h4>
           <div className="flex items-center gap-2">
-            <span className="text-xs font-bold text-slate-700">
-              {isIqacView ? `${scoreObj.section5Total || 0} / 10` : `Subtotal: ${scoreObj.section5Total || 0} / 10`}
-            </span>
+            {!isAidedRecord && (
+              <span className="text-xs font-bold text-slate-700">
+                {isIqacView ? `${scoreObj.section5Total || 0} / 10` : `Subtotal: ${scoreObj.section5Total || 0} / 10`}
+              </span>
+            )}
             <svg
               className={`w-4 h-4 text-slate-500 transition-transform duration-200 ${expandedSections['section5'] ? 'rotate-180' : ''}`}
               fill="none"
@@ -4259,9 +4324,11 @@ function DetailedReviewView({ appraisal, onClose, hodControls, principalControls
         >
           <h4 className="text-xs font-black uppercase tracking-wider text-[#4A1519]">SECTION VI: Faculty Development &amp; Professional Activities</h4>
           <div className="flex items-center gap-2">
-            <span className="text-xs font-bold text-slate-700">
-              {isIqacView ? `${scoreObj.section6Total || 0} / 20` : `Subtotal: ${scoreObj.section6Total || 0} / 20`}
-            </span>
+            {!isAidedRecord && (
+              <span className="text-xs font-bold text-slate-700">
+                {isIqacView ? `${scoreObj.section6Total || 0} / 20` : `Subtotal: ${scoreObj.section6Total || 0} / 20`}
+              </span>
+            )}
             <svg
               className={`w-4 h-4 text-slate-500 transition-transform duration-200 ${expandedSections['section6'] ? 'rotate-180' : ''}`}
               fill="none"
@@ -4291,9 +4358,11 @@ function DetailedReviewView({ appraisal, onClose, hodControls, principalControls
         >
           <h4 className="text-xs font-black uppercase tracking-wider text-[#4A1519]">SECTION VII: Industry Interaction &amp; Internship</h4>
           <div className="flex items-center gap-2">
-            <span className="text-xs font-bold text-slate-700">
-              {isIqacView ? `${scoreObj.section7Total || 0} / 10` : `Subtotal: ${scoreObj.section7Total || 0} / 10`}
-            </span>
+            {!isAidedRecord && (
+              <span className="text-xs font-bold text-slate-700">
+                {isIqacView ? `${scoreObj.section7Total || 0} / 10` : `Subtotal: ${scoreObj.section7Total || 0} / 10`}
+              </span>
+            )}
             <svg
               className={`w-4 h-4 text-slate-500 transition-transform duration-200 ${expandedSections['section7'] ? 'rotate-180' : ''}`}
               fill="none"
@@ -4323,9 +4392,11 @@ function DetailedReviewView({ appraisal, onClose, hodControls, principalControls
         >
           <h4 className="text-xs font-black uppercase tracking-wider text-[#4A1519]">SECTION VIII: Student Development Activities</h4>
           <div className="flex items-center gap-2">
-            <span className="text-xs font-bold text-slate-700">
-              {isIqacView ? `${scoreObj.section8Total || 0} / 5` : `Subtotal: ${scoreObj.section8Total || 0} / 5`}
-            </span>
+            {!isAidedRecord && (
+              <span className="text-xs font-bold text-slate-700">
+                {isIqacView ? `${scoreObj.section8Total || 0} / 5` : `Subtotal: ${scoreObj.section8Total || 0} / 5`}
+              </span>
+            )}
             <svg
               className={`w-4 h-4 text-slate-500 transition-transform duration-200 ${expandedSections['section8'] ? 'rotate-180' : ''}`}
               fill="none"
@@ -4355,9 +4426,11 @@ function DetailedReviewView({ appraisal, onClose, hodControls, principalControls
         >
           <h4 className="text-xs font-black uppercase tracking-wider text-[#4A1519]">SECTION IX: Institutional Development</h4>
           <div className="flex items-center gap-2">
-            <span className="text-xs font-bold text-slate-700">
-              {isIqacView ? `${scoreObj.section9Total || 0} / 20` : `Subtotal: ${scoreObj.section9Total || 0} / 20`}
-            </span>
+            {!isAidedRecord && (
+              <span className="text-xs font-bold text-slate-700">
+                {isIqacView ? `${scoreObj.section9Total || 0} / 20` : `Subtotal: ${scoreObj.section9Total || 0} / 20`}
+              </span>
+            )}
             <svg
               className={`w-4 h-4 text-slate-500 transition-transform duration-200 ${expandedSections['section9'] ? 'rotate-180' : ''}`}
               fill="none"
@@ -4585,7 +4658,11 @@ function DetailedReviewView({ appraisal, onClose, hodControls, principalControls
             <div className="flex items-center justify-between pt-1">
               <div className="text-[11px] text-slate-500 flex items-center gap-1">
                 <span>ℹ️</span>
-                <span>Total Evaluated Score: <strong className="text-[#4A1519] font-bold">{effectiveScoreObj.grandTotal} / 200</strong></span>
+                {isAidedRecord ? (
+                  <span>Category: <strong className="text-teal-900 font-bold">Grant-in-Aid (Aided — Non-Marking)</strong></span>
+                ) : (
+                  <span>Total Evaluated Score: <strong className="text-[#4A1519] font-bold">{effectiveScoreObj.grandTotal} / 200</strong></span>
+                )}
               </div>
               <button
                 type="button"
@@ -4775,14 +4852,14 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
   const [masterAppraisalMode, setMasterAppraisalMode] = useState(() => {
     try {
       const saved = localStorage.getItem('tce_masterAppraisalMode');
-      if (saved === 'ARCH' || saved === 'GENERAL') return saved;
+      if (saved === 'ARCH' || saved === 'GENERAL' || saved === 'AIDED') return saved;
     } catch (e) {}
     if (isArchDepartment(user?.department)) return 'ARCH';
     return 'GENERAL';
   });
 
   const activeDept = isMasterUser
-    ? masterAppraisalMode
+    ? (masterAppraisalMode === 'AIDED' ? 'GENERAL' : masterAppraisalMode)
     : ((selectedDeptFilter && selectedDeptFilter !== 'ALL' ? selectedDeptFilter : user.department) || '');
 
   const isArchInitial = Boolean(
@@ -4803,6 +4880,8 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
   const [leadershipTopBox, setLeadershipTopBox] = useState(null); // 'HOD_APPROVALS' | 'YOUR_APPROVALS' | null (null immediately after login)
   const [hodApprovalsTab, setHodApprovalsTab] = useState('HOD_APPROVED'); // 'HOD_APPROVED' | 'HOD_PENDING' | 'DRAFT'
   const [yourApprovalsTab, setYourApprovalsTab] = useState('PENDING_REVIEW'); // 'PENDING_REVIEW' | 'APPROVED'
+  const [aidedOnlyFilter, setAidedOnlyFilter] = useState(false);
+  const [aidedSubTab, setAidedSubTab] = useState('SUBMITTED'); // 'SUBMITTED' | 'PENDING_HOD' | 'PENDING_REVIEW' | 'APPROVED' | 'DRAFT'
 
   // HoD, IQAC & Principal Score Filter State
   const [hodScoreSliderValue, setHodScoreSliderValue] = useState(200);
@@ -4838,6 +4917,7 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
   // Reset to default active academic year when user role switches
   useEffect(() => {
     setSelectedTimeline('2025-2026');
+    setAidedOnlyFilter(false);
   }, [effectiveRole]);
   const [activeReviewTab, setActiveReviewTab] = useState('inbox');
 
@@ -4853,6 +4933,8 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
     leadershipTopBox,
     hodApprovalsTab,
     yourApprovalsTab,
+    aidedOnlyFilter,
+    aidedSubTab,
     selectedDeptFilter,
     selectedTimeline,
     hodScoreSliderValue,
@@ -5086,6 +5168,12 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
     });
   }, [appraisals, user, selectedTimeline, isSameUser, isMasterUser, masterAppraisalMode]);
 
+  const isCurrentUserAided = useMemo(() => {
+    if (isMasterUser) return masterAppraisalMode === 'AIDED';
+    if (isReviewMode) return false;
+    return isAidedFacultyRecord(user) || isAidedFacultyRecord(activeTimelineRecord);
+  }, [isMasterUser, masterAppraisalMode, isReviewMode, user, activeTimelineRecord]);
+
   const isFacultySubmissionTemporarilyBlocked = false;
 
   const isEditable = useMemo(() => {
@@ -5201,7 +5289,7 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
 
     try {
       const submissionEmail = (user?.email || user?.personalEmail || '').toLowerCase().trim();
-      const targetDeptToSubmit = isMasterUser ? masterAppraisalMode : (user?.department || inferDepartmentFromEmail(user?.email || user?.personalEmail || '') || 'CSE');
+      const targetDeptToSubmit = isMasterUser ? (masterAppraisalMode === 'AIDED' ? 'GENERAL' : masterAppraisalMode) : (user?.department || inferDepartmentFromEmail(user?.email || user?.personalEmail || '') || 'CSE');
       const effScores = computeEffectiveScores(currentDraft, activeTimelineRecord?.hodSubsectionScores || {}, activeDept);
 
       const cleanedSection1Data = {
@@ -6952,6 +7040,7 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
         isHodSubmission: Boolean(isHodSubmissionRecord(record)),
         isDeanSubmission: Boolean(isDeanSubmissionRecord(record)),
         isRegistrarSubmission: Boolean(isRegistrarSubmissionRecord(record)),
+        isAidedSubmission: Boolean(record.isAidedSubmission) || isAidedFacultyRecord(record),
         appraisalStatus: flattenedData.appraisalStatus || record.appraisalStatus || 'Pending',
         iqacStatus: flattenedData.iqacStatus || record.iqacStatus || 'Pending',
         iqacExcluded: Boolean(record.iqacExcluded),
@@ -7007,7 +7096,7 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
       );
 
   useEffect(() => {
-    if (activeTimelineRecord) {
+    if (activeTimelineRecord && masterAppraisalMode !== 'AIDED') {
       if (isArchDepartment(activeTimelineRecord.department || activeTimelineRecord.departmentName)) {
         setMasterAppraisalMode('ARCH');
         try {
@@ -7020,7 +7109,7 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
         } catch (err) {}
       }
     }
-  }, [activeTimelineRecord]);
+  }, [activeTimelineRecord, masterAppraisalMode]);
   const sectionValidation = useMemo(() => {
     const rowErrors = {
       coursesHandled: {},
@@ -7619,7 +7708,9 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
     setSubmitModalState({
       type: 'confirm',
       title: 'Are you sure you want to submit?',
-      message: `You are about to submit your faculty self-appraisal for academic year ${selectedTimeline} with a calculated score of ${totalScore} / 200 (${validation.completedSectionsCount} section(s) completed). ${submitTargetMessage}`,
+      message: isCurrentUserAided
+        ? `You are about to submit your Grant-in-Aid (Aided) faculty self-appraisal for academic year ${selectedTimeline} (${validation.completedSectionsCount} section(s) completed). ${submitTargetMessage}`
+        : `You are about to submit your faculty self-appraisal for academic year ${selectedTimeline} with a calculated score of ${totalScore} / 200 (${validation.completedSectionsCount} section(s) completed). ${submitTargetMessage}`,
       errorList: [],
     });
   };
@@ -7776,7 +7867,7 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
       };
 
       const totalScoreToSubmit = scores?.grandTotal || 0;
-      const targetDeptToSubmit = isMasterUser ? masterAppraisalMode : (user?.department || inferDepartmentFromEmail(user?.email || user?.personalEmail || '') || 'CSE');
+      const targetDeptToSubmit = isMasterUser ? (masterAppraisalMode === 'AIDED' ? 'GENERAL' : masterAppraisalMode) : (user?.department || inferDepartmentFromEmail(user?.email || user?.personalEmail || '') || 'CSE');
 
       const response = await axios.post(
         `${API_BASE_URL}/appraisals`,
@@ -8188,8 +8279,9 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
       sectionData: section,
       scores: effScores,
       record: activeTimelineRecord || {},
+      isAided: isCurrentUserAided,
     });
-  }, [workspaceByTimeline, selectedTimeline, user, scores, activeTimelineRecord]);
+  }, [workspaceByTimeline, selectedTimeline, user, scores, activeTimelineRecord, activeDept, isCurrentUserAided]);
 
   const exportToExcel = useCallback(() => {
     const section = workspaceByTimeline[selectedTimeline] || createEmptySectionState();
@@ -8199,8 +8291,9 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
       sectionData: section,
       scores,
       record: activeTimelineRecord || {},
+      isAided: isCurrentUserAided,
     });
-  }, [workspaceByTimeline, selectedTimeline, user, scores, activeTimelineRecord]);
+  }, [workspaceByTimeline, selectedTimeline, user, scores, activeTimelineRecord, isCurrentUserAided]);
 
   const scoreboardItems = isArch ? [
     { label: '1.1 Courses Handled', value: scores.coursesHandled ?? scores.sub1_1 ?? 0, max: 8 },
@@ -8235,10 +8328,14 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
     
     // Two-level classification helpers for IQAC & Principal
     const isDraftRecord = (r) => String(r.appraisalStatus || '').toUpperCase().trim() === 'DRAFT' || Boolean(r.isDraft);
+    const isAidedRow = (r) => Boolean(r?.isAidedSubmission) || isAidedFacultyRecord(r);
     const isHodSubmissionRow = isHodSubmissionRecord;
     const isRegistrarSubmissionRow = isRegistrarSubmissionRecord;
     const isDeanSubmissionRow = isDeanSubmissionRecord;
     const isRegularFacultyRow = (r) => !isHodSubmissionRow(r) && !isDeanSubmissionRow(r) && !isRegistrarSubmissionRow(r);
+    const isAidedPendingHodRow = (r) => isAidedRow(r) && !isDraftRecord(r) && isRegularFacultyRow(r) && !isHodApprovedOrLater(r);
+    const isAidedReadyForAuthority = (r) => isAidedRow(r) && !isDraftRecord(r) && !isApprovedByActiveAuthority(r) && !isAidedPendingHodRow(r);
+    const isAidedApproved = (r) => isAidedRow(r) && !isDraftRecord(r) && isApprovedByActiveAuthority(r);
     const isRegularDraftRecord = (r) => isDraftRecord(r) && isRegularFacultyRow(r);
     const isApprovedByHod = (r) => !isDraftRecord(r) && isRegularFacultyRow(r) && isHodApprovedOrLater(r);
     const isPendingByHod = (r) => !isDraftRecord(r) && isRegularFacultyRow(r) && !isHodApprovedOrLater(r);
@@ -8283,6 +8380,15 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
       DRAFT: 0,
       TOTAL: 0
     };
+    const aidedSubmissionCounts = {
+      SUBMITTED: 0,
+      PENDING_HOD: 0,
+      PENDING_REVIEW: 0,
+      APPROVED: 0,
+      DRAFT: 0,
+      TOTAL: 0
+    };
+    const aidedInboxCount = selectedInboxRows.filter((row) => !row.iqacExcluded && isAidedRow(row)).length;
 
     if (isIQAC || isPrincipal) {
       const rawFrom = iqacScoreFrom === '' ? 0 : Number(iqacScoreFrom);
@@ -8352,13 +8458,31 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
       deanSubmissionCounts.TOTAL = deanSubmissionCounts.PENDING_REVIEW + deanSubmissionCounts.APPROVED + deanSubmissionCounts.DRAFT;
       registrarSubmissionCounts.TOTAL = registrarSubmissionCounts.PENDING_REVIEW + registrarSubmissionCounts.APPROVED + registrarSubmissionCounts.DRAFT;
 
+      selectedInboxRows.forEach((row) => {
+        if (row.iqacExcluded || !isAidedRow(row)) return;
+        if (isDraftRecord(row)) {
+          aidedSubmissionCounts.DRAFT++;
+        } else {
+          aidedSubmissionCounts.SUBMITTED++;
+          if (isAidedPendingHodRow(row)) {
+            aidedSubmissionCounts.PENDING_HOD++;
+          } else if (isApprovedByActiveAuthority(row)) {
+            aidedSubmissionCounts.APPROVED++;
+          } else {
+            aidedSubmissionCounts.PENDING_REVIEW++;
+          }
+        }
+      });
+      aidedSubmissionCounts.TOTAL = aidedSubmissionCounts.SUBMITTED + aidedSubmissionCounts.DRAFT;
+
       // Populate statusCounts for live summary cards
       statusCounts.ALL = baseRowsForCounts.filter(r => !isDraftRecord(r) && isRegularFacultyRow(r)).length;
       statusCounts.APPROVED = yourCounts.APPROVED;
       statusCounts.PENDING = yourCounts.PENDING_REVIEW;
       statusCounts.DRAFT = hodCounts.DRAFT;
     } else {
-      selectedInboxRows.forEach((row) => {
+      const baseNonIqacRows = aidedOnlyFilter ? selectedInboxRows.filter(isAidedRow) : selectedInboxRows;
+      baseNonIqacRows.forEach((row) => {
         const apStatus = (row.appraisalStatus || 'Pending').toUpperCase().trim();
         const prStatus = (row.principalApprovalStatus || '').toUpperCase().trim();
         if (apStatus === 'DRAFT') {
@@ -8372,10 +8496,12 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
         if (isIqacApprovedRecord(row)) statusCounts.IQAC_APPROVED++;
         if (prStatus === 'RATIFIED' || apStatus === 'RATIFIED') statusCounts.RATIFIED++;
       });
-      statusCounts.ALL = selectedInboxRows.length;
+      statusCounts.ALL = baseNonIqacRows.length;
     }
 
-    let displayInboxRows = selectedInboxRows;
+    let displayInboxRows = (!isIQAC && !isPrincipal && aidedOnlyFilter)
+      ? selectedInboxRows.filter(isAidedRow)
+      : selectedInboxRows;
 
     if (isIQAC || isPrincipal) {
       if (leadershipTopBox === 'HOD_APPROVALS') {
@@ -8416,6 +8542,18 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
         } else if (yourApprovalsTab === 'DRAFT') {
           displayInboxRows = displayInboxRows.filter(isRegistrarDirectDraft);
         }
+      } else if (leadershipTopBox === 'AIDED_SUBMISSIONS') {
+        if (aidedSubTab === 'SUBMITTED') {
+          displayInboxRows = displayInboxRows.filter((r) => isAidedRow(r) && !isDraftRecord(r));
+        } else if (aidedSubTab === 'PENDING_HOD') {
+          displayInboxRows = displayInboxRows.filter(isAidedPendingHodRow);
+        } else if (aidedSubTab === 'PENDING_REVIEW') {
+          displayInboxRows = displayInboxRows.filter(isAidedReadyForAuthority);
+        } else if (aidedSubTab === 'APPROVED') {
+          displayInboxRows = displayInboxRows.filter(isAidedApproved);
+        } else if (aidedSubTab === 'DRAFT') {
+          displayInboxRows = displayInboxRows.filter((r) => isAidedRow(r) && isDraftRecord(r));
+        }
       } else {
         displayInboxRows = [];
       }
@@ -8435,21 +8573,23 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
       }
     }
 
-    // Score Filter for HoD, IQAC & Principal
+    // Score Filter for HoD, IQAC & Principal (bypassed when Aided-only filter or Aided sector is active)
     if (isIQAC || isPrincipal) {
-      const rawFrom = iqacScoreFrom === '' ? 0 : Number(iqacScoreFrom);
-      const rawTo = iqacScoreTo === '' ? 200 : Number(iqacScoreTo);
-      const safeFrom = isNaN(rawFrom) ? 0 : Math.max(0, Math.min(200, rawFrom));
-      const safeTo = isNaN(rawTo) ? 200 : Math.max(0, Math.min(200, rawTo));
-      const minBound = Math.min(safeFrom, safeTo);
-      const maxBound = Math.max(safeFrom, safeTo);
-      if (minBound > 0 || maxBound < 200) {
-        displayInboxRows = displayInboxRows.filter((row) => {
-          const totalScore = Number(row.totalScore ?? row.convertedScore) || 0;
-          return totalScore >= minBound && totalScore <= maxBound;
-        });
+      if (leadershipTopBox !== 'AIDED_SUBMISSIONS') {
+        const rawFrom = iqacScoreFrom === '' ? 0 : Number(iqacScoreFrom);
+        const rawTo = iqacScoreTo === '' ? 200 : Number(iqacScoreTo);
+        const safeFrom = isNaN(rawFrom) ? 0 : Math.max(0, Math.min(200, rawFrom));
+        const safeTo = isNaN(rawTo) ? 200 : Math.max(0, Math.min(200, rawTo));
+        const minBound = Math.min(safeFrom, safeTo);
+        const maxBound = Math.max(safeFrom, safeTo);
+        if (minBound > 0 || maxBound < 200) {
+          displayInboxRows = displayInboxRows.filter((row) => {
+            const totalScore = Number(row.totalScore ?? row.convertedScore) || 0;
+            return totalScore >= minBound && totalScore <= maxBound;
+          });
+        }
       }
-    } else if (isHod) {
+    } else if (isHod && !aidedOnlyFilter) {
       const safeN = isNaN(Number(hodScoreSliderValue)) ? 200 : Number(hodScoreSliderValue);
       if (hodScoreFilterMode === 'all') {
         // All Scores: shows all records, ignores slider value
@@ -8467,7 +8607,7 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
           });
         }
       }
-    } else if (isRegistrar || isMasterUser) {
+    } else if ((isRegistrar || isMasterUser) && !aidedOnlyFilter) {
       if (iqacScoreFilterMode === 'min') {
         const target = Number(iqacTargetScoreFilter) || 0;
         displayInboxRows = displayInboxRows.filter((row) => (Number(row.totalScore ?? row.convertedScore) || 0) >= target);
@@ -8492,13 +8632,19 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
       displayInboxRows = displayInboxRows.filter((row) => !row.iqacExcluded);
     }
 
-    const isDirectApprovalBox = ['YOUR_APPROVALS', 'HOD_SUBMISSIONS', 'DEAN_SUBMISSIONS', 'REGISTRAR_SUBMISSIONS'].includes(leadershipTopBox);
+    const activeAuthoritySubTab = leadershipTopBox === 'AIDED_SUBMISSIONS' ? aidedSubTab : yourApprovalsTab;
+    const isDirectApprovalBox = ['YOUR_APPROVALS', 'HOD_SUBMISSIONS', 'DEAN_SUBMISSIONS', 'REGISTRAR_SUBMISSIONS', 'AIDED_SUBMISSIONS'].includes(leadershipTopBox);
     const isBulkSelectAllowed = (isIQAC || isPrincipal)
-      ? (isDirectApprovalBox && ['PENDING_REVIEW', 'APPROVED'].includes(yourApprovalsTab))
+      ? (isDirectApprovalBox && ['PENDING_REVIEW', 'APPROVED'].includes(activeAuthoritySubTab))
       : false;
     const isRowSelectable = (row) => {
       if (isIQAC || isPrincipal) {
         if (!isDirectApprovalBox) return false;
+        if (leadershipTopBox === 'AIDED_SUBMISSIONS') {
+          if (aidedSubTab === 'PENDING_REVIEW') return isAidedReadyForAuthority(row);
+          if (aidedSubTab === 'APPROVED') return isAidedApproved(row);
+          return false;
+        }
         if (yourApprovalsTab === 'PENDING_REVIEW') return !isDraftRecord(row) && !isApprovedByActiveAuthority(row);
         if (yourApprovalsTab === 'APPROVED') return !isDraftRecord(row) && isApprovedByActiveAuthority(row);
         return false;
@@ -8524,11 +8670,13 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
       if (activeReviewTab === 'non_logged') {
         const q = nonLoggedSearch.trim().toLowerCase();
         const filteredRows = nonLoggedFacultyRows.filter((r) =>
-          !q ||
-          (r.name || '').toLowerCase().includes(q) ||
-          (r.email || '').toLowerCase().includes(q) ||
-          (r.department || '').toLowerCase().includes(q) ||
-          (r.designation || '').toLowerCase().includes(q)
+          (!aidedOnlyFilter || isAidedFacultyRecord(r)) && (
+            !q ||
+            (r.name || '').toLowerCase().includes(q) ||
+            (r.email || '').toLowerCase().includes(q) ||
+            (r.department || '').toLowerCase().includes(q) ||
+            (r.designation || '').toLowerCase().includes(q)
+          )
         );
         const headers = ['S.No', 'Department', 'Faculty Name', 'Designation', 'Email', 'Academic Year', 'Status'];
         const csvRows = [headers.join(',')];
@@ -8579,6 +8727,7 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
         const formattedDate = rawDate && !isNaN(new Date(rawDate).getTime())
           ? new Date(rawDate).toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric' })
           : '—';
+        const isAidedCsv = isAidedRow(row);
         const totalScore = Number(row.totalScore ?? row.convertedScore) || 0;
         const category = isRegistrarSubmissionRecord(row)
           ? 'Registrar'
@@ -8599,10 +8748,10 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
           `"${String(row.designation || 'Assistant Professor').replace(/"/g, '""')}"`,
           `"${String(row.facultyEmail || row.email || '').replace(/"/g, '""')}"`,
           `"${String(row.department || 'CSE').replace(/"/g, '""')}"`,
-          `"${category}"`,
+          `"${category}${isAidedCsv ? ' (Aided)' : ''}"`,
           `"${String(row.timeline || selectedTimeline).replace(/"/g, '""')}"`,
           `"${formattedDate}"`,
-          `"${totalScore} / 200"`,
+          `"${isAidedCsv ? 'Aided (Non-Marking)' : `${totalScore} / 200`}"`,
           `"${apSt.replace(/"/g, '""')}"`,
           `"${iqSt.replace(/"/g, '""')}"`,
           `"${prSt.replace(/"/g, '""')}"`,
@@ -8683,11 +8832,20 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
                   { key: 'HOD_SUBMISSIONS', label: 'HOD', counts: hodSubmissionCounts, title: 'View HOD Personal Appraisals' },
                   { key: 'DEAN_SUBMISSIONS', label: 'Dean', counts: deanSubmissionCounts, title: 'View Dean Personal Appraisals' },
                   { key: 'REGISTRAR_SUBMISSIONS', label: 'Registrar', counts: registrarSubmissionCounts, title: 'View Registrar Personal Appraisals' },
+                  { key: 'AIDED_SUBMISSIONS', label: 'Aided', counts: aidedSubmissionCounts, title: 'View Grant-in-Aid (Aided) Faculty Appraisals' },
                 ].map((sector) => {
                   const isActiveSector = leadershipTopBox === sector.key;
-                  const nextSubTab = sector.counts.PENDING_REVIEW > 0
-                    ? 'PENDING_REVIEW'
-                    : (sector.counts.APPROVED > 0 ? 'APPROVED' : (sector.counts.DRAFT > 0 ? 'DRAFT' : 'PENDING_REVIEW'));
+                  const nextSubTab = sector.key === 'AIDED_SUBMISSIONS'
+                    ? (sector.counts.SUBMITTED > 0
+                        ? 'SUBMITTED'
+                        : (sector.counts.PENDING_REVIEW > 0
+                            ? 'PENDING_REVIEW'
+                            : (sector.counts.PENDING_HOD > 0
+                                ? 'PENDING_HOD'
+                                : (sector.counts.APPROVED > 0 ? 'APPROVED' : (sector.counts.DRAFT > 0 ? 'DRAFT' : 'SUBMITTED')))))
+                    : (sector.counts.PENDING_REVIEW > 0
+                        ? 'PENDING_REVIEW'
+                        : (sector.counts.APPROVED > 0 ? 'APPROVED' : (sector.counts.DRAFT > 0 ? 'DRAFT' : 'PENDING_REVIEW')));
                   return (
                     <button
                       key={sector.key}
@@ -8700,7 +8858,11 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
                         } else {
                           setSelectedDeptFilter('ALL');
                           setLeadershipTopBox(sector.key);
-                          setYourApprovalsTab(nextSubTab);
+                          if (sector.key === 'AIDED_SUBMISSIONS') {
+                            setAidedSubTab(nextSubTab);
+                          } else {
+                            setYourApprovalsTab(nextSubTab);
+                          }
                         }
                         setIsIqacSelectMode(false);
                         setSelectedIqacRowIds([]);
@@ -8912,6 +9074,24 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
                     Pending Review
                   </button>
                 </div>
+
+                <button
+                  type="button"
+                  onClick={() => setAidedOnlyFilter((prev) => !prev)}
+                  className={`px-2.5 py-1 text-[11px] font-bold rounded-md border transition cursor-pointer flex items-center gap-1.5 ${
+                    aidedOnlyFilter
+                      ? 'bg-teal-700 text-white border-teal-800 shadow-sm'
+                      : 'bg-white text-teal-900 border-teal-300 hover:bg-teal-50'
+                  }`}
+                  title="Filter Grant-in-Aid (Aided) Faculty Appraisals"
+                >
+                  <span>🏛️ Aided</span>
+                  <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
+                    aidedOnlyFilter ? 'bg-white/20 text-white' : 'bg-teal-100 text-teal-800'
+                  }`}>
+                    {aidedInboxCount}
+                  </span>
+                </button>
               </div>
             </div>
           </div>
@@ -8949,15 +9129,26 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
           return (
             <div className="mt-4 flex flex-col sm:flex-row min-h-20 sm:items-center justify-between gap-3 rounded-lg border border-dashed border-slate-300 bg-slate-50 p-3 sm:px-4 sm:py-3">
               <div>
-                <div>
+                <div className="flex flex-wrap items-center gap-2">
                   <p className="text-xs font-semibold text-slate-700">Self-Appraisal Workspace: {selectedTimeline}</p>
+                  {isCurrentUserAided && (
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-teal-50 text-teal-800 border border-teal-200">
+                      🏛️ Grant-in-Aid (Aided • Non-Marking)
+                    </span>
+                  )}
                 </div>
                 <p className="text-[11px] text-slate-500 mt-0.5">
-                  {isSubmitted
-                    ? `Submission Status: ${activeTimelineRecord.appraisalStatus || 'Submitted'} (${activeTimelineRecord.convertedScore || 0} / 200 Marks)`
-                    : (activeTimelineRecord
-                        ? `Draft Status: In-Progress Draft (Auto-Saved to Cloud) | ${activeTimelineRecord.convertedScore || 0} / 200 Marks`
-                        : 'Draft Status: Not Started | Click button to open self-appraisal sections.')}
+                  {isCurrentUserAided
+                    ? (isSubmitted
+                        ? `Submission Status: ${activeTimelineRecord.appraisalStatus || 'Submitted'} (Grant-in-Aid — Non-Marking)`
+                        : (activeTimelineRecord
+                            ? 'Draft Status: In-Progress Draft (Auto-Saved to Cloud) | Grant-in-Aid (Non-Marking)'
+                            : 'Draft Status: Not Started | Click button to open self-appraisal sections.'))
+                    : (isSubmitted
+                        ? `Submission Status: ${activeTimelineRecord.appraisalStatus || 'Submitted'} (${activeTimelineRecord.convertedScore || 0} / 200 Marks)`
+                        : (activeTimelineRecord
+                            ? `Draft Status: In-Progress Draft (Auto-Saved to Cloud) | ${activeTimelineRecord.convertedScore || 0} / 200 Marks`
+                            : 'Draft Status: Not Started | Click button to open self-appraisal sections.'))}
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -9080,7 +9271,7 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
           {activeReviewTab === 'inbox' && (
           <div className="space-y-3">
             {/* Task 3: ROW A - Compact segmented toggle */}
-            {(isIQAC || isPrincipal) && !['HOD_SUBMISSIONS', 'DEAN_SUBMISSIONS', 'REGISTRAR_SUBMISSIONS'].includes(leadershipTopBox) && (
+            {(isIQAC || isPrincipal) && !['HOD_SUBMISSIONS', 'DEAN_SUBMISSIONS', 'REGISTRAR_SUBMISSIONS', 'AIDED_SUBMISSIONS'].includes(leadershipTopBox) && (
               <div className="flex flex-wrap items-center">
                 <div className="inline-flex flex-wrap rounded-lg border border-slate-200 bg-slate-100 p-0.5 gap-0.5">
                   <button
@@ -9154,6 +9345,38 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
                             <span
                               className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
                                 hodApprovalsTab === tab.key ? 'bg-black/20 text-white' : 'bg-slate-100 text-slate-700'
+                              }`}
+                            >
+                              {tab.count}
+                            </span>
+                          </button>
+                        ))
+                      ) : leadershipTopBox === 'AIDED_SUBMISSIONS' ? (
+                        [
+                          { key: 'SUBMITTED', label: 'All Submitted', count: aidedSubmissionCounts.SUBMITTED, color: 'bg-[#4A1519] text-white' },
+                          { key: 'PENDING_HOD', label: '⏳ Pending HoD', count: aidedSubmissionCounts.PENDING_HOD, color: 'bg-amber-600 text-white' },
+                          { key: 'PENDING_REVIEW', label: '⏳ Pending Review', count: aidedSubmissionCounts.PENDING_REVIEW, color: 'bg-blue-700 text-white' },
+                          { key: 'APPROVED', label: '✔ Approved', count: aidedSubmissionCounts.APPROVED, color: 'bg-green-600 text-white' },
+                          { key: 'DRAFT', label: '📝 Draft', count: aidedSubmissionCounts.DRAFT, color: 'bg-slate-600 text-white' },
+                        ].map((tab) => (
+                          <button
+                            key={tab.key}
+                            type="button"
+                            onClick={() => {
+                              setAidedSubTab(tab.key);
+                              setIsIqacSelectMode(false);
+                              setSelectedIqacRowIds([]);
+                            }}
+                            className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-all flex items-center gap-1.5 cursor-pointer ${
+                              aidedSubTab === tab.key
+                                ? `${tab.color} shadow-sm ring-1 ring-slate-900/10`
+                                : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100 hover:text-slate-900'
+                            }`}
+                          >
+                            <span>{tab.label}</span>
+                            <span
+                              className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
+                                aidedSubTab === tab.key ? 'bg-black/20 text-white' : 'bg-slate-100 text-slate-700'
                               }`}
                             >
                               {tab.count}
@@ -9248,7 +9471,7 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
                   <div className="flex items-center gap-3 shrink-0">
                     {isBulkSelectAllowed && isIqacSelectMode && (
                       <div className="flex items-center gap-1.5 animate-in fade-in duration-150">
-                        {((isIQAC || isPrincipal) ? yourApprovalsTab === 'PENDING_REVIEW' : (leadershipStatusFilter === 'ALL' || leadershipStatusFilter === 'PENDING')) && (
+                        {((isIQAC || isPrincipal) ? activeAuthoritySubTab === 'PENDING_REVIEW' : (leadershipStatusFilter === 'ALL' || leadershipStatusFilter === 'PENDING')) && (
                           <button
                             type="button"
                             disabled={selectedIqacRowIds.length === 0 || isSubmitting}
@@ -9259,7 +9482,7 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
                             <span>✔</span> Approved
                           </button>
                         )}
-                        {((isIQAC || isPrincipal) ? yourApprovalsTab === 'APPROVED' : leadershipStatusFilter === 'APPROVED') && (
+                        {((isIQAC || isPrincipal) ? activeAuthoritySubTab === 'APPROVED' : leadershipStatusFilter === 'APPROVED') && (
                           <button
                             type="button"
                             disabled={selectedIqacRowIds.length === 0 || isSubmitting}
@@ -9274,7 +9497,11 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
                     )}
 
                 {(isIQAC || isPrincipal) ? (
-                  (() => {
+                  leadershipTopBox === 'AIDED_SUBMISSIONS' ? (
+                    <span className="px-2.5 py-1 rounded-md bg-teal-50 border border-teal-200 text-teal-900 text-[11px] font-bold">
+                      🏛️ Grant-in-Aid (Aided) • Non-Marking
+                    </span>
+                  ) : (() => {
                     const numericFrom = iqacScoreFrom === '' ? 0 : Math.max(0, Math.min(200, Number(iqacScoreFrom) || 0));
                     const numericTo = iqacScoreTo === '' ? 200 : Math.max(0, Math.min(200, isNaN(Number(iqacScoreTo)) ? 200 : Number(iqacScoreTo)));
                     const effectiveMin = Math.min(numericFrom, numericTo);
@@ -9413,6 +9640,29 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
                     );
                   })()
                 ) : isHod && (
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setAidedOnlyFilter((prev) => !prev)}
+                      className={`px-2.5 py-1 text-xs font-bold rounded-md border transition cursor-pointer flex items-center gap-1.5 ${
+                        aidedOnlyFilter
+                          ? 'bg-teal-700 text-white border-teal-800 shadow-sm'
+                          : 'bg-white text-teal-900 border-teal-300 hover:bg-teal-50'
+                      }`}
+                      title="Show Grant-in-Aid (Aided) Faculty Appraisals Only"
+                    >
+                      <span>🏛️ Aided</span>
+                      <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
+                        aidedOnlyFilter ? 'bg-white/20 text-white' : 'bg-teal-100 text-teal-800'
+                      }`}>
+                        {aidedInboxCount}
+                      </span>
+                    </button>
+                    {aidedOnlyFilter ? (
+                      <span className="px-2.5 py-1 rounded-md bg-teal-50 border border-teal-200 text-teal-900 text-[11px] font-bold">
+                        Non-Marking Mode
+                      </span>
+                    ) : (
                   <div className="relative flex items-center gap-2 shrink-0">
                   <span className="text-xs font-semibold text-slate-700 select-none whitespace-nowrap">Score Filter</span>
                   <input
@@ -9485,6 +9735,8 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
                       </div>
                     )}
                     </div>
+                  </div>
+                    )}
                   </div>
                 )}
 
@@ -9563,6 +9815,9 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
                     <td colSpan={isBulkSelectAllowed && isIqacSelectMode ? 10 : 9} className="py-6 px-3 text-center text-xs text-slate-500 italic">
                       {(isIQAC || isPrincipal)
                         ? (() => {
+                            if (leadershipTopBox === 'AIDED_SUBMISSIONS') {
+                              return `No Grant-in-Aid (Aided) submissions found in this view for ${selectedTimeline === 'All' ? 'all academic years' : selectedTimeline}.`;
+                            }
                             const sFrom = iqacScoreFrom === '' ? 0 : Number(iqacScoreFrom);
                             const sTo = iqacScoreTo === '' ? 200 : Number(iqacScoreTo);
                             const hasScoreFilter = (!isNaN(sFrom) && sFrom > 0) || (!isNaN(sTo) && sTo < 200);
@@ -9615,7 +9870,14 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
                           </td>
                         )}
                         <td className="py-2.5 px-3 font-semibold text-slate-900">
-                          <div>{row.facultyName}</div>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span>{row.facultyName}</span>
+                            {isAidedRow(row) && (
+                              <span className="px-1.5 py-0.2 rounded text-[9.5px] font-bold bg-teal-50 text-teal-800 border border-teal-200 uppercase tracking-wide">
+                                Aided
+                              </span>
+                            )}
+                          </div>
                           {(isPrincipal || isRegistrar || isIQAC || isHod) && row.iqacAuditRemarks && (
                             <div className="text-[10px] text-blue-900 bg-blue-50 border border-blue-200 rounded px-1.5 py-0.5 mt-1 max-w-xs font-normal">
                               💬 {row.iqacEvaluatedBy ? `${row.iqacEvaluatedBy} Note:` : 'Audit Note:'} "{row.iqacAuditRemarks}"
@@ -9636,9 +9898,15 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
                         <td className="py-2.5 px-3 font-medium text-slate-800">{row.timeline || selectedTimeline}</td>
                         <td className="py-2.5 px-3 text-slate-500">{formattedDate}</td>
                         <td className="py-2.5 px-3 font-bold text-[#4A1519]">
-                          <span className="px-2 py-0.5 rounded text-xs font-black text-[#4A1519]">
-                            {totalScore} / 200
-                          </span>
+                          {isAidedRow(row) ? (
+                            <span className="px-2 py-0.5 rounded text-[11px] font-bold bg-teal-50 text-teal-800 border border-teal-200 whitespace-nowrap">
+                              Aided (Non-Marking)
+                            </span>
+                          ) : (
+                            <span className="px-2 py-0.5 rounded text-xs font-black text-[#4A1519]">
+                              {totalScore} / 200
+                            </span>
+                          )}
                         </td>
                         <td className="py-2.5 px-3">
                           {(() => {
@@ -9856,7 +10124,7 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
                             `"${row.timeline || selectedTimeline}"`,
                             `"${detailsStr.replace(/"/g, '""')}"`,
                             `"${entry.evidenceLink || ''}"`,
-                            `"${row.convertedScore || 0} / 200"`
+                            `"${isAidedRow(row) ? 'Aided (Non-Marking)' : `${row.convertedScore || 0} / 200`}"`
                           ]);
                         });
                       });
@@ -9938,7 +10206,14 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
                           compiledEntries.map(({ facultyRow, entry }, idx) => (
                             <tr key={`${facultyRow.id || facultyRow._id}-${idx}`} className="border-b border-slate-100 text-xs text-slate-700 hover:bg-[#4A1519]/5 transition">
                               <td className="py-2.5 px-3 font-semibold text-slate-900 align-top">
-                                <div>{facultyRow.facultyName}</div>
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span>{facultyRow.facultyName}</span>
+                                  {isAidedRow(facultyRow) && (
+                                    <span className="px-1.5 py-0.2 rounded text-[9.5px] font-bold bg-teal-50 text-teal-800 border border-teal-200 uppercase">
+                                      Aided
+                                    </span>
+                                  )}
+                                </div>
                                 <div className="text-[10px] text-slate-500 font-normal">{facultyRow.designation || 'Assistant Professor'}</div>
                               </td>
                               <td className="py-2.5 px-3 align-top">
@@ -9971,7 +10246,13 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
                                 )}
                               </td>
                               <td className="py-2.5 px-3 align-top text-right font-bold text-[#4A1519]">
-                                {facultyRow.convertedScore || 0} / 200
+                                {isAidedRow(facultyRow) ? (
+                                  <span className="px-2 py-0.5 rounded text-[10.5px] font-bold bg-teal-50 text-teal-800 border border-teal-200 whitespace-nowrap">
+                                    Aided (Non-Marking)
+                                  </span>
+                                ) : (
+                                  `${facultyRow.convertedScore || 0} / 200`
+                                )}
                               </td>
                             </tr>
                           ))
@@ -10001,6 +10282,23 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setAidedOnlyFilter((prev) => !prev)}
+                    className={`h-9 px-3 rounded-md text-xs font-bold border transition cursor-pointer flex items-center gap-1.5 ${
+                      aidedOnlyFilter
+                        ? 'bg-teal-700 text-white border-teal-800 shadow-xs'
+                        : 'bg-white text-teal-900 border-teal-300 hover:bg-teal-50'
+                    }`}
+                    title="Filter Grant-in-Aid (Aided) Faculty Only"
+                  >
+                    <span>🏛️ Aided</span>
+                    <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
+                      aidedOnlyFilter ? 'bg-white/20 text-white' : 'bg-teal-100 text-teal-800'
+                    }`}>
+                      {nonLoggedFacultyRows.filter((r) => isAidedFacultyRecord(r)).length}
+                    </span>
+                  </button>
                   <input
                     type="text"
                     placeholder="🔍 Search by faculty name, email, or dept..."
@@ -10013,11 +10311,13 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
                     onClick={() => {
                       const q = nonLoggedSearch.trim().toLowerCase();
                       const filteredRows = nonLoggedFacultyRows.filter((r) =>
-                        !q ||
-                        (r.name || '').toLowerCase().includes(q) ||
-                        (r.email || '').toLowerCase().includes(q) ||
-                        (r.department || '').toLowerCase().includes(q) ||
-                        (r.designation || '').toLowerCase().includes(q)
+                        (!aidedOnlyFilter || isAidedFacultyRecord(r)) && (
+                          !q ||
+                          (r.name || '').toLowerCase().includes(q) ||
+                          (r.email || '').toLowerCase().includes(q) ||
+                          (r.department || '').toLowerCase().includes(q) ||
+                          (r.designation || '').toLowerCase().includes(q)
+                        )
                       );
                       const headers = ['S.No', 'Department', 'Faculty Name', 'Designation', 'Email', 'Academic Year', 'Status'];
                       const csvRows = [headers.join(',')];
@@ -10096,11 +10396,13 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
               {(() => {
                 const q = nonLoggedSearch.trim().toLowerCase();
                 const filteredNonLogged = nonLoggedFacultyRows.filter((r) =>
-                  !q ||
-                  (r.name || '').toLowerCase().includes(q) ||
-                  (r.email || '').toLowerCase().includes(q) ||
-                  (r.department || '').toLowerCase().includes(q) ||
-                  (r.designation || '').toLowerCase().includes(q)
+                  (!aidedOnlyFilter || isAidedFacultyRecord(r)) && (
+                    !q ||
+                    (r.name || '').toLowerCase().includes(q) ||
+                    (r.email || '').toLowerCase().includes(q) ||
+                    (r.department || '').toLowerCase().includes(q) ||
+                    (r.designation || '').toLowerCase().includes(q)
+                  )
                 );
 
                 return (
@@ -10136,7 +10438,16 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
                           filteredNonLogged.map((row, idx) => (
                             <tr key={row.id || idx} className="border-b border-slate-100 text-xs text-slate-700 hover:bg-[#4A1519]/5 transition">
                               <td className="py-2.5 px-3 font-medium text-slate-500">{idx + 1}</td>
-                              <td className="py-2.5 px-3 font-semibold text-slate-900">{row.name}</td>
+                              <td className="py-2.5 px-3 font-semibold text-slate-900">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span>{row.name}</span>
+                                  {isAidedFacultyRecord(row) && (
+                                    <span className="px-1.5 py-0.2 rounded text-[9.5px] font-bold bg-teal-50 text-teal-800 border border-teal-200 uppercase">
+                                      Aided
+                                    </span>
+                                  )}
+                                </div>
+                              </td>
                               <td className="py-2.5 px-3">
                                 <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-50 text-amber-900 border border-amber-200">
                                   {row.designation}
@@ -10176,7 +10487,7 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
                 <tr className="border-b border-slate-200 text-[11px] uppercase tracking-wider text-slate-500">
                   <th className="py-2 px-2">Academic Year</th>
                   <th className="py-2 px-2">Submission Date</th>
-                  <th className="py-2 px-2">Converted Score</th>
+                  <th className="py-2 px-2">{isCurrentUserAided ? 'Appraisal Category' : 'Converted Score'}</th>
                   <th className="py-2 px-2">Status</th>
                   <th className="py-2 px-2">Remarks / Feedback</th>
                   <th className="py-2 px-2">Action</th>
@@ -10195,6 +10506,7 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
                     const localSubmissionDate = rawDate && !isNaN(new Date(rawDate).getTime())
                       ? new Date(rawDate).toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric' })
                       : '—';
+                    const isRowAided = isCurrentUserAided || isAidedFacultyRecord(row);
                     const iqStHist = (row.iqacStatus || '').toUpperCase();
                     const apStHist = (row.appraisalStatus || '').toUpperCase();
                     const isIqacVerifiedHistory = isIqacApprovedRecord(row);
@@ -10205,11 +10517,19 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
                         <td className="py-3 px-3 font-semibold text-gray-700">{row.timeline}</td>
                         <td className="py-3 px-3 text-gray-500">{localSubmissionDate}</td>
                         <td className="py-3 px-3 font-medium text-gray-800">
-                          <span className="font-bold text-[#4A1519]">{row.convertedScore || "0"} / 200</span>
-                          {row.hodSubsectionScores && Object.keys(row.hodSubsectionScores).length > 0 && (
-                            <span className="ml-2 text-[9px] font-bold bg-amber-100 text-amber-900 border border-amber-300 px-1.5 py-0.2 rounded-full inline-block">
-                              ⚡ HoD Evaluated
+                          {isRowAided ? (
+                            <span className="px-2 py-0.5 rounded text-[10.5px] font-bold bg-teal-50 text-teal-800 border border-teal-200 whitespace-nowrap">
+                              Aided (Non-Marking)
                             </span>
+                          ) : (
+                            <>
+                              <span className="font-bold text-[#4A1519]">{row.convertedScore || "0"} / 200</span>
+                              {row.hodSubsectionScores && Object.keys(row.hodSubsectionScores).length > 0 && (
+                                <span className="ml-2 text-[9px] font-bold bg-amber-100 text-amber-900 border border-amber-300 px-1.5 py-0.2 rounded-full inline-block">
+                                  ⚡ HoD Evaluated
+                                </span>
+                              )}
+                            </>
                           )}
                         </td>
                         <td className="py-3 px-3">
@@ -10337,6 +10657,7 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
                                   sectionData: flattened,
                                   scores: effScores,
                                   record: row,
+                                  isAided: isRowAided,
                                 });
                               }}
                               className="text-[10.5px] py-1 px-2 bg-white border border-[#4A1519] text-[#4A1519] hover:bg-[#4A1519] hover:text-white font-medium rounded shadow-xs transition flex items-center gap-0.5"
@@ -10354,6 +10675,7 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
                                   sectionData: flattened,
                                   scores: computeEffectiveScores(flattened, row.hodSubsectionScores || {}, row.department),
                                   record: row,
+                                  isAided: isRowAided,
                                 });
                               }}
                               className="text-[10.5px] py-1 px-2 bg-white border border-emerald-600 text-emerald-700 hover:bg-emerald-600 hover:text-white font-medium rounded shadow-xs transition flex items-center gap-0.5"
@@ -10420,7 +10742,18 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
             onToggleExclusion: () => handleIqacToggleExclusion(selectedAppraisal._id || selectedAppraisal.id, Boolean(selectedAppraisal.iqacExcluded), selectedAppraisal.facultyEmail || selectedAppraisal.email, selectedAppraisal.timeline),
             isVerified: isApprovedByActiveAuthority(selectedAppraisal),
             isExcluded: Boolean(selectedAppraisal.iqacExcluded),
-            isViewOnly: Boolean((isIQAC || isPrincipal) && (leadershipTopBox === 'HOD_APPROVALS' || String(selectedAppraisal.appraisalStatus || '').toUpperCase().trim() === 'DRAFT' || Boolean(selectedAppraisal.isDraft))),
+            isViewOnly: Boolean(
+              (isIQAC || isPrincipal) && (
+                leadershipTopBox === 'HOD_APPROVALS' ||
+                String(selectedAppraisal.appraisalStatus || '').toUpperCase().trim() === 'DRAFT' ||
+                Boolean(selectedAppraisal.isDraft) ||
+                (isAidedFacultyRecord(selectedAppraisal) &&
+                  !isHodSubmissionRecord(selectedAppraisal) &&
+                  !isDeanSubmissionRecord(selectedAppraisal) &&
+                  !isRegistrarSubmissionRecord(selectedAppraisal) &&
+                  !isHodApprovedOrLater(selectedAppraisal))
+              )
+            ),
             viewerRole: isPrincipal ? 'Principal' : 'IQAC'
           } : null}
         />
@@ -10437,6 +10770,8 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
         setActiveSubsection,
         hackathonPrizes: currentSectionData.hackathonPrizes || [],
         hackathonMentoring: currentSectionData.hackathonMentoring || [],
+        hideMarkingScheme: isCurrentUserAided,
+        isArch,
       }}
     >
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_280px] 2xl:grid-cols-[minmax(0,1fr)_300px] xl:items-start">
@@ -10445,13 +10780,18 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
           {/* Title row + export buttons */}
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <p className="text-sm font-bold uppercase tracking-wide text-gray-700">
                   Self-Appraisal Form
                 </p>
                 <span className="px-2 py-0.5 rounded-full text-xs font-black bg-[#4A1519] text-white shadow-xs">
                   Academic Year: {selectedTimeline}
                 </span>
+                {isCurrentUserAided && (
+                  <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-teal-50 text-teal-800 border border-teal-200">
+                    🏛️ Grant-in-Aid (Aided • Non-Marking)
+                  </span>
+                )}
               </div>
               <h2 className="mt-1 text-lg font-semibold text-slate-900">
                 Teaching &amp; Learning
@@ -10508,7 +10848,9 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
           >
             <div>
               <h2 className="text-base font-black text-[#4A1519]">SECTION I: Teaching & Learning</h2>
-              <p className="text-[11px] text-gray-400 mt-0.5">Scores update instantly • Max Section mark: 50</p>
+              <p className="text-[11px] text-gray-400 mt-0.5">
+                {isCurrentUserAided ? AIDED_SECTION_SUBTITLES.I : 'Scores update instantly • Max Section mark: 50'}
+              </p>
             </div>
             <span className="text-xs font-bold text-[#4A1519]">{activeSection === 'I' ? '▲ Collapse' : '▼ Expand'}</span>
           </div>
@@ -10872,7 +11214,9 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
           >
             <div>
               <h2 className="text-base font-black text-[#4A1519]">SECTION II: Research Publications</h2>
-              <p className="text-[11px] text-gray-400 mt-0.5">Jan-Dec Calendar Year • Max Section mark: 55</p>
+              <p className="text-[11px] text-gray-400 mt-0.5">
+                {isCurrentUserAided ? AIDED_SECTION_SUBTITLES.II : 'Jan-Dec Calendar Year • Max Section mark: 55'}
+              </p>
             </div>
             <span className="text-xs font-bold text-[#4A1519]">{activeSection === 'II' ? '▲ Collapse' : '▼ Expand'}</span>
           </div>
@@ -10909,12 +11253,16 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
                       <p className="text-sm font-bold uppercase tracking-wide text-gray-700">
                         2.2 Citations Received (Last 3 Years)
                       </p>
-                      <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-extrabold bg-[#4A1519]/10 text-[#4A1519] border border-[#4A1519]/20 shadow-xs whitespace-nowrap">
-                        Subtotal: {scores.sub2_2 || 0} / 8
-                      </span>
+                      {!isCurrentUserAided && (
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-extrabold bg-[#4A1519]/10 text-[#4A1519] border border-[#4A1519]/20 shadow-xs whitespace-nowrap">
+                          Subtotal: {scores.sub2_2 || 0} / 8
+                        </span>
+                      )}
                     </div>
                     <span className="text-[11px] text-gray-500 font-medium mt-0.5 block tracking-wide italic normal-case break-words">
-                      (Calculation Rubric: ≥50 = 8 marks | 25–49 = 5 marks | 15–24 = 4 marks | 5–14 = 3 marks | 1–4 = 1 mark | Max 8 marks)
+                      {isCurrentUserAided
+                        ? getAidedSubsectionDescription('2.2', isArch)
+                        : '(Calculation Rubric: ≥50 = 8 marks | 25–49 = 5 marks | 15–24 = 4 marks | 5–14 = 3 marks | 1–4 = 1 mark | Max 8 marks)'}
                     </span>
                   </div>
                 </div>
@@ -11001,12 +11349,16 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
                       <p className="text-sm font-bold uppercase tracking-wide text-gray-700">
                         2.3 Total Q1 Citations
                       </p>
-                      <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-extrabold bg-[#4A1519]/10 text-[#4A1519] border border-[#4A1519]/20 shadow-xs whitespace-nowrap">
-                        Subtotal: {scores.sub2_3 || 0} / 7
-                      </span>
+                      {!isCurrentUserAided && (
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-extrabold bg-[#4A1519]/10 text-[#4A1519] border border-[#4A1519]/20 shadow-xs whitespace-nowrap">
+                          Subtotal: {scores.sub2_3 || 0} / 7
+                        </span>
+                      )}
                     </div>
                     <span className="text-[11px] text-gray-500 font-medium mt-0.5 block tracking-wide italic normal-case break-words">
-                      (Calculation Rubric: ≥25 = 7 marks | 15–24 = 5 marks | 6–14 = 3 marks | 1–5 = 1 mark | Max 7 marks)
+                      {isCurrentUserAided
+                        ? getAidedSubsectionDescription('2.3', isArch)
+                        : '(Calculation Rubric: ≥25 = 7 marks | 15–24 = 5 marks | 6–14 = 3 marks | 1–5 = 1 mark | Max 7 marks)'}
                     </span>
                   </div>
                 </div>
@@ -11213,7 +11565,9 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
           >
             <div>
               <h2 className="text-base font-black text-[#4A1519]">SECTION III: Patents and Innovation</h2>
-              <p className="text-[11px] text-gray-400 mt-0.5">Max Section mark: 15</p>
+              <p className="text-[11px] text-gray-400 mt-0.5">
+                {isCurrentUserAided ? AIDED_SECTION_SUBTITLES.III : 'Max Section mark: 15'}
+              </p>
             </div>
             <span className="text-xs font-bold text-[#4A1519]">{activeSection === "III" ? "\u25B2 Collapse" : "\u25BC Expand"}</span>
           </div>
@@ -11311,7 +11665,9 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
           >
             <div>
               <h2 className="text-base font-black text-[#4A1519]">SECTION IV: Sponsored Research and Consultancy</h2>
-              <p className="text-[11px] text-gray-400 mt-0.5">Max Section mark: 15</p>
+              <p className="text-[11px] text-gray-400 mt-0.5">
+                {isCurrentUserAided ? AIDED_SECTION_SUBTITLES.IV : 'Max Section mark: 15'}
+              </p>
             </div>
             <span className="text-xs font-bold text-[#4A1519]">{activeSection === "IV" ? "\u25B2 Collapse" : "\u25BC Expand"}</span>
           </div>
@@ -11353,7 +11709,9 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
           >
             <div>
               <h2 className="text-base font-black text-[#4A1519]">SECTION V: International Engagement & Rankings Contribution</h2>
-              <p className="text-[11px] text-gray-400 mt-0.5">Max Section mark: 10</p>
+              <p className="text-[11px] text-gray-400 mt-0.5">
+                {isCurrentUserAided ? AIDED_SECTION_SUBTITLES.V : 'Max Section mark: 10'}
+              </p>
             </div>
             <span className="text-xs font-bold text-[#4A1519]">{activeSection === "V" ? "\u25B2 Collapse" : "\u25BC Expand"}</span>
           </div>
@@ -11450,7 +11808,9 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
           >
             <div>
               <h2 className="text-base font-black text-[#4A1519]">SECTION VI: Faculty Development & Professional Activities</h2>
-              <p className="text-[11px] text-gray-400 mt-0.5">Max Section mark: 20</p>
+              <p className="text-[11px] text-gray-400 mt-0.5">
+                {isCurrentUserAided ? AIDED_SECTION_SUBTITLES.VI : 'Max Section mark: 20'}
+              </p>
             </div>
             <span className="text-xs font-bold text-[#4A1519]">{activeSection === "VI" ? "\u25B2 Collapse" : "\u25BC Expand"}</span>
           </div>
@@ -11553,7 +11913,9 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
           >
             <div>
               <h2 className="text-base font-black text-[#4A1519]">SECTION VII: Industry Interaction & Internship</h2>
-              <p className="text-[11px] text-gray-400 mt-0.5">Max Section mark: 10</p>
+              <p className="text-[11px] text-gray-400 mt-0.5">
+                {isCurrentUserAided ? AIDED_SECTION_SUBTITLES.VII : 'Max Section mark: 10'}
+              </p>
             </div>
             <span className="text-xs font-bold text-[#4A1519]">{activeSection === "VII" ? "\u25B2 Collapse" : "\u25BC Expand"}</span>
           </div>
@@ -11621,7 +11983,9 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
           >
             <div>
               <h2 className="text-base font-black text-[#4A1519]">SECTION VIII: Student Development Activities</h2>
-              <p className="text-[11px] text-gray-400 mt-0.5">Max Section mark: 5</p>
+              <p className="text-[11px] text-gray-400 mt-0.5">
+                {isCurrentUserAided ? AIDED_SECTION_SUBTITLES.VIII : 'Max Section mark: 5'}
+              </p>
             </div>
             <span className="text-xs font-bold text-[#4A1519]">{activeSection === "VIII" ? "\u25B2 Collapse" : "\u25BC Expand"}</span>
           </div>
@@ -11691,7 +12055,9 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
           >
             <div>
               <h2 className="text-base font-black text-[#4A1519]">SECTION IX: Institutional Development</h2>
-              <p className="text-[11px] text-gray-400 mt-0.5">Max Section mark: 20</p>
+              <p className="text-[11px] text-gray-400 mt-0.5">
+                {isCurrentUserAided ? AIDED_SECTION_SUBTITLES.IX : 'Max Section mark: 20'}
+              </p>
             </div>
             <span className="text-xs font-bold text-[#4A1519]">{activeSection === "IX" ? "\u25B2 Collapse" : "\u25BC Expand"}</span>
           </div>
@@ -11789,10 +12155,10 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
           <div className="flex flex-col gap-2 items-start justify-between sm:flex-row sm:items-center xl:shrink-0">
             <div>
               <p className="text-sm font-bold uppercase tracking-wide text-gray-700">
-                Scoreboard
+                {isCurrentUserAided ? 'Appraisal Guide' : 'Scoreboard'}
               </p>
               <h3 className="mt-1 text-lg font-semibold text-slate-900">
-                Summary
+                {isCurrentUserAided ? 'Section Outline' : 'Summary'}
               </h3>
             </div>
             <button
@@ -11804,7 +12170,7 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
             </button>
           </div>
 
-          {/* Active Section Scoreboard Block (Issue 15 & Issue 32) */}
+          {/* Active Section Scoreboard / Section Outline Block */}
           {(() => {
             const currentSec = activeSection || 'I';
             const currentCfg = getScoreboardSectionConfig(currentSec, isArch, scores);
@@ -11813,7 +12179,13 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
               <div className="pt-2 pb-1 xl:flex xl:flex-col xl:flex-1 xl:min-h-0">
                 <div className="flex justify-between items-center font-bold text-xs text-gray-800 uppercase tracking-wider mb-2 pb-1.5 border-b border-gray-100 xl:shrink-0">
                   <span title={currentCfg.fullTitle}>{currentCfg.title}</span>
-                  <span className="text-[#4A1519]">{currentCfg.score} / {currentCfg.max}</span>
+                  {isCurrentUserAided ? (
+                    <span className="px-1.5 py-0.5 rounded bg-teal-50 text-teal-800 border border-teal-200 text-[10px] font-bold">
+                      Grant-in-Aid
+                    </span>
+                  ) : (
+                    <span className="text-[#4A1519]">{currentCfg.score} / {currentCfg.max}</span>
+                  )}
                 </div>
                 <div
                   ref={scoreboardListRef}
@@ -11825,32 +12197,39 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
                       <div
                         key={item.key}
                         data-scoreboard-key={item.key}
+                        onClick={isCurrentUserAided ? () => setActiveSubsection(item.key) : undefined}
                         className={`flex items-center justify-between rounded-lg px-2.5 py-1.5 transition-all ${
+                          isCurrentUserAided ? 'cursor-pointer ' : ''
+                        }${
                           isHighlighted
                             ? 'bg-amber-100/90 border-2 border-[#4A1519] text-[#4A1519] font-bold shadow-xs'
                             : 'bg-slate-50 border border-slate-200/60 text-slate-700'
                         }`}
                       >
-                        <div className="min-w-0 pr-2 flex-1">
+                        <div className={isCurrentUserAided ? 'min-w-0 flex-1' : 'min-w-0 pr-2 flex-1'}>
                           <p
                             className={`text-xs truncate ${isHighlighted ? 'font-bold text-[#4A1519]' : 'font-medium text-gray-700'}`}
                             title={item.label}
                           >
                             {item.label}
                           </p>
-                          <p className="text-[10px] uppercase tracking-wider text-gray-400">
-                            Max {item.max}
-                          </p>
+                          {!isCurrentUserAided && (
+                            <p className="text-[10px] uppercase tracking-wider text-gray-400">
+                              Max {item.max}
+                            </p>
+                          )}
                         </div>
-                        <span
-                          className={`inline-flex rounded-full px-2 py-0.5 text-xs font-semibold uppercase tracking-wider shrink-0 ${
-                            isHighlighted
-                              ? 'bg-[#4A1519] text-white'
-                              : getScoreBadgeClass(item.value, item.max)
-                          }`}
-                        >
-                          {item.value} / {item.max}
-                        </span>
+                        {!isCurrentUserAided && (
+                          <span
+                            className={`inline-flex rounded-full px-2 py-0.5 text-xs font-semibold uppercase tracking-wider shrink-0 ${
+                              isHighlighted
+                                ? 'bg-[#4A1519] text-white'
+                                : getScoreBadgeClass(item.value, item.max)
+                            }`}
+                          >
+                            {item.value} / {item.max}
+                          </span>
+                        )}
                       </div>
                     );
                   })}
@@ -11859,18 +12238,32 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
             );
           })()}
 
-          <div className="mt-2.5 rounded-lg bg-gradient-to-br from-[#4A1519] to-[#3B1013] px-3 py-2.5 text-white xl:shrink-0">
-            <p className="text-xs font-semibold uppercase tracking-wider text-white/65">
-              Total Score
-            </p>
-            <p className="mt-1.5 text-3xl font-semibold">
-              {scores.grandTotal || 0}
-              <span className="ml-1 text-sm font-medium text-white/65">/ 200</span>
-            </p>
-            <p className="mt-1 text-xs leading-4 text-white/75">
-              Current / 200 Max
-            </p>
-          </div>
+          {isCurrentUserAided ? (
+            <div className="mt-2.5 rounded-lg bg-gradient-to-br from-teal-900 to-teal-950 px-3 py-2.5 text-white xl:shrink-0">
+              <p className="text-xs font-semibold uppercase tracking-wider text-teal-200">
+                Grant-in-Aid (Aided)
+              </p>
+              <p className="mt-1 text-sm font-bold text-white">
+                Non-Marking Appraisal
+              </p>
+              <p className="mt-1 text-[11px] leading-4 text-teal-100/85">
+                Complete relevant fields across Sections I–IX and attach supporting proof links before submitting.
+              </p>
+            </div>
+          ) : (
+            <div className="mt-2.5 rounded-lg bg-gradient-to-br from-[#4A1519] to-[#3B1013] px-3 py-2.5 text-white xl:shrink-0">
+              <p className="text-xs font-semibold uppercase tracking-wider text-white/65">
+                Total Score
+              </p>
+              <p className="mt-1.5 text-3xl font-semibold">
+                {scores.grandTotal || 0}
+                <span className="ml-1 text-sm font-medium text-white/65">/ 200</span>
+              </p>
+              <p className="mt-1 text-xs leading-4 text-white/75">
+                Current / 200 Max
+              </p>
+            </div>
+          )}
         </div>
       </aside>
 
@@ -12045,6 +12438,7 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
                 >
                   <option value="GENERAL">General (Engg)</option>
                   <option value="ARCH">Architecture (TSEDA)</option>
+                  <option value="AIDED">Grant-in-Aid (Aided)</option>
                 </select>
               </div>
             )}
@@ -12427,12 +12821,20 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
             {submitModalState.type === 'confirm' && (
               <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 space-y-2.5">
                 <div className="flex items-center justify-between text-xs">
-                  <span className="text-slate-500 font-semibold">Self-Evaluated Grand Total:</span>
-                  <span className="font-bold text-[#4A1519] text-sm">{scores?.grandTotal || 0} / 200 Marks</span>
+                  <span className="text-slate-500 font-semibold">
+                    {isCurrentUserAided ? 'Appraisal Category:' : 'Self-Evaluated Grand Total:'}
+                  </span>
+                  <span className={`font-bold text-sm ${isCurrentUserAided ? 'text-teal-800' : 'text-[#4A1519]'}`}>
+                    {isCurrentUserAided ? 'Grant-in-Aid (Aided — Non-Marking)' : `${scores?.grandTotal || 0} / 200 Marks`}
+                  </span>
                 </div>
                 <div className="flex items-center justify-between text-xs">
                   <span className="text-slate-500 font-semibold">Department Destination:</span>
-                  <span className="font-bold text-slate-800">{isMasterUser ? masterAppraisalMode : (user?.department || 'CSE')}</span>
+                  <span className="font-bold text-slate-800">
+                    {isMasterUser
+                      ? (masterAppraisalMode === 'AIDED' ? 'GENERAL (Aided)' : masterAppraisalMode)
+                      : (user?.department || 'CSE')}
+                  </span>
                 </div>
                 <div className="flex items-start gap-2 pt-1 text-[11px] text-amber-900 bg-amber-50/80 p-2.5 rounded-lg border border-amber-200 font-medium">
                   <span className="text-sm">🔒</span>
@@ -12460,8 +12862,12 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
                   </span>
                 </div>
                 <div className="flex items-center justify-between">
-                  <span className="text-emerald-800 font-semibold">Recorded Score:</span>
-                  <span className="font-bold text-emerald-950 text-sm">{scores?.grandTotal || 0} / 200</span>
+                  <span className="text-emerald-800 font-semibold">
+                    {isCurrentUserAided ? 'Appraisal Category:' : 'Recorded Score:'}
+                  </span>
+                  <span className="font-bold text-emerald-950 text-sm">
+                    {isCurrentUserAided ? 'Grant-in-Aid (Aided — Non-Marking)' : `${scores?.grandTotal || 0} / 200`}
+                  </span>
                 </div>
               </div>
             )}
@@ -12537,6 +12943,7 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
       scores={printRecordState?.scores || scores}
       record={printRecordState?.record || activeTimelineRecord || {}}
       bannerSrc={tceBanner}
+      isAided={printRecordState ? Boolean(printRecordState.isAided || isAidedFacultyRecord(printRecordState.record || printRecordState.user)) : isCurrentUserAided}
     />
 
     {/* Inactivity Session Timeout Warning Modal (Active at 13 mins of continuous idle time) */}

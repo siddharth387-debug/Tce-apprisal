@@ -7,6 +7,7 @@ RUN npm install --omit=dev --no-audit --no-fund
 
 COPY server ./server
 COPY src/scoringEngine.js ./src/scoringEngine.js
+COPY src/aidedFaculty.js ./src/aidedFaculty.js
 
 ENV NODE_ENV=production
 ENV PORT=5000

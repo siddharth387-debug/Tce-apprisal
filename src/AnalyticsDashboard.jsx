@@ -3,6 +3,7 @@ import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, Legend, ResponsiveContainer
 } from 'recharts';
 import { computeEffectiveScores } from './scoringEngine.js';
+import { isAidedFacultyRecord } from './aidedFaculty.js';
 
 const formatScoreVal = (val) => {
   const num = Number(val) || 0;
@@ -18,12 +19,27 @@ export default function AnalyticsDashboard({ data, computeScores }) {
     }
 
     let totalScoreSum = 0;
-    let maxScore = 0;
+    let maxScore = -1;
     let topPerformer = 'N/A';
+    let aidedCount = 0;
+    let markedCount = 0;
     const deptMap = {};
+    const processed = [];
 
-    const processed = data.map(row => {
+    data.forEach(row => {
       const dept = (row.department || row.dept || row.sectionData?.department || 'CSE').toUpperCase().trim();
+      const isAided = Boolean(row.isAidedSubmission) || isAidedFacultyRecord(row);
+
+      if (!deptMap[dept]) {
+        deptMap[dept] = { totalCount: 0, markedCount: 0, sum: 0, topFaculty: 'N/A', topScore: -1, deptName: dept };
+      }
+      deptMap[dept].totalCount += 1;
+
+      if (isAided) {
+        aidedCount += 1;
+        return;
+      }
+
       const hodScores = row.hodSubsectionScores || row.sectionData?.hodSubsectionScores || {};
       const fullScores = computeEffectiveScores(row.sectionData || row, hodScores, dept);
       const totalScore = typeof fullScores.grandTotal === 'number'
@@ -37,6 +53,7 @@ export default function AnalyticsDashboard({ data, computeScores }) {
       const devIndustry = Number(((fullScores.section6Total || 0) + (fullScores.section7Total || 0) + (fullScores.section8Total || 0)).toFixed(2));
       const institutional = Number((fullScores.section9Total || 0).toFixed(2));
 
+      markedCount += 1;
       if (totalScore >= maxScore) {
         maxScore = totalScore;
         topPerformer = row.facultyName || 'Unknown';
@@ -44,17 +61,14 @@ export default function AnalyticsDashboard({ data, computeScores }) {
       totalScoreSum += totalScore;
 
       // Track Department-wise stats for Registrar / Principal breakdown
-      if (!deptMap[dept]) {
-        deptMap[dept] = { count: 0, sum: 0, topFaculty: row.facultyName || 'Unknown', topScore: totalScore, deptName: dept };
-      }
-      deptMap[dept].count += 1;
+      deptMap[dept].markedCount += 1;
       deptMap[dept].sum += totalScore;
-      if (totalScore > deptMap[dept].topScore) {
+      if (totalScore >= deptMap[dept].topScore) {
         deptMap[dept].topScore = totalScore;
         deptMap[dept].topFaculty = row.facultyName || 'Unknown';
       }
 
-      return {
+      processed.push({
         id: row.id || row._id,
         name: row.facultyName || 'Unknown',
         department: dept,
@@ -64,7 +78,7 @@ export default function AnalyticsDashboard({ data, computeScores }) {
         'Innovation & Grants': innovationGrants,
         'Dev & Industry': devIndustry,
         'Institutional / Admin': institutional,
-      };
+      });
     });
 
     // Sort for Leaderboard (top 10)
@@ -74,16 +88,19 @@ export default function AnalyticsDashboard({ data, computeScores }) {
     // Department Stats List for KPI Popover Cards
     const deptStatsList = Object.values(deptMap).map(d => ({
       dept: d.deptName,
-      count: d.count,
-      avg: (d.sum / d.count).toFixed(1),
-      topFaculty: d.topFaculty,
-      topScore: formatScoreVal(d.topScore)
-    })).sort((a, b) => Number(b.topScore) - Number(a.topScore));
+      count: d.totalCount,
+      markedCount: d.markedCount,
+      avg: d.markedCount > 0 ? (d.sum / d.markedCount).toFixed(1) : '—',
+      topFaculty: d.markedCount > 0 ? d.topFaculty : 'Aided (Non-Marking)',
+      topScore: d.markedCount > 0 ? formatScoreVal(d.topScore) : '—'
+    })).sort((a, b) => (Number(b.topScore) || -1) - (Number(a.topScore) || -1));
 
     const kpiSummary = {
-      totalSubmissions: processed.length,
-      averageScore: (totalScoreSum / processed.length).toFixed(1),
-      topPerformer: `${topPerformer} (${formatScoreVal(maxScore)} pts)`,
+      totalSubmissions: data.length,
+      markedCount,
+      aidedCount,
+      averageScore: markedCount > 0 ? (totalScoreSum / markedCount).toFixed(1) : '—',
+      topPerformer: markedCount > 0 ? `${topPerformer} (${formatScoreVal(maxScore)} pts)` : 'No Marked Submissions',
       deptStatsList
     };
 
@@ -145,6 +162,11 @@ export default function AnalyticsDashboard({ data, computeScores }) {
             <span className="text-[10px] font-bold text-slate-400 bg-slate-100 px-2 py-0.5 rounded-full group-hover:bg-maroon-50 group-hover:text-maroon-700 transition">Hover Breakdown</span>
           </div>
           <p className="text-3xl font-black text-slate-800 mt-1">{kpis.totalSubmissions}</p>
+          {kpis.aidedCount > 0 && (
+            <p className="text-[11px] font-semibold text-teal-800 mt-1">
+              {kpis.aidedCount} Aided (Non-Marking) excluded from score averages &amp; rankings
+            </p>
+          )}
 
           {/* Popover */}
           <div className="absolute top-full left-0 mt-2 w-72 bg-white rounded-xl shadow-xl border border-slate-200 p-4 opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-200 z-50 pointer-events-none group-hover:pointer-events-auto">
@@ -168,7 +190,7 @@ export default function AnalyticsDashboard({ data, computeScores }) {
           </div>
           <div className="flex items-baseline gap-1 mt-1">
             <p className="text-3xl font-black text-slate-800">{kpis.averageScore}</p>
-            <p className="text-sm font-bold text-slate-400">pts</p>
+            {kpis.markedCount > 0 && <p className="text-sm font-bold text-slate-400">pts</p>}
           </div>
 
           {/* Popover */}
@@ -178,7 +200,9 @@ export default function AnalyticsDashboard({ data, computeScores }) {
               {kpis.deptStatsList?.map(d => (
                 <div key={d.dept} className="flex justify-between items-center text-xs">
                   <span className="font-semibold text-slate-700">{d.dept}:</span>
-                  <span className="font-bold text-maroon-700 bg-maroon-50 px-2 py-0.5 rounded-md">{d.avg} pts</span>
+                  <span className="font-bold text-maroon-700 bg-maroon-50 px-2 py-0.5 rounded-md">
+                    {d.avg === '—' ? 'Non-Marking' : `${d.avg} pts`}
+                  </span>
                 </div>
               ))}
             </div>
@@ -201,7 +225,9 @@ export default function AnalyticsDashboard({ data, computeScores }) {
                 <div key={d.dept} className="p-2 bg-slate-50 rounded-lg border border-slate-100 text-xs">
                   <div className="flex justify-between items-center font-bold text-slate-800">
                     <span className="text-maroon-700">{d.dept}</span>
-                    <span className="bg-white px-2 py-0.5 rounded border border-slate-200 text-slate-900">{d.topScore} pts</span>
+                    <span className="bg-white px-2 py-0.5 rounded border border-slate-200 text-slate-900">
+                      {d.topScore === '—' ? 'Non-Marking' : `${d.topScore} pts`}
+                    </span>
                   </div>
                   <p className="text-[11px] text-slate-600 mt-0.5 truncate">{d.topFaculty}</p>
                 </div>
@@ -215,22 +241,31 @@ export default function AnalyticsDashboard({ data, computeScores }) {
       {/* Leaderboard Chart (Full Width) */}
       <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm shadow-black/5 transition-all hover:shadow-md">
         <h3 className="text-sm font-bold uppercase tracking-wide text-gray-800 mb-6">Top 10 Performers (Complete 9-Section Score Breakdown / 200)</h3>
-        <div className="h-[380px] w-full">
-          <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={stackedData} layout="vertical" margin={{ top: 5, right: 30, left: 20, bottom: 5 }}>
-              <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#f1f5f9" />
-              <XAxis type="number" domain={[0, 200]} tick={{ fontSize: 12, fill: '#64748b' }} axisLine={false} tickLine={false} />
-              <YAxis dataKey="name" type="category" width={150} tick={{ fontSize: 12, fill: '#334155', fontWeight: 600 }} axisLine={false} tickLine={false} />
-              <RechartsTooltip content={<CustomBarTooltip />} cursor={{fill: '#f8fafc', opacity: 0.6}} />
-              <Legend iconType="circle" wrapperStyle={{ fontSize: '12px', paddingTop: '15px' }} />
-              <Bar dataKey="Teaching" stackId="a" fill="#800000" animationDuration={800} radius={[0, 0, 0, 0]} />
-              <Bar dataKey="Research" stackId="a" fill="#475569" animationDuration={800} />
-              <Bar dataKey="Innovation & Grants" stackId="a" fill="#d97706" animationDuration={800} />
-              <Bar dataKey="Dev & Industry" stackId="a" fill="#0f766e" animationDuration={800} />
-              <Bar dataKey="Institutional / Admin" stackId="a" fill="#334155" animationDuration={800} radius={[0, 4, 4, 0]} />
-            </BarChart>
-          </ResponsiveContainer>
-        </div>
+        {stackedData.length === 0 ? (
+          <div className="h-[240px] flex flex-col items-center justify-center text-center text-slate-500 bg-slate-50 rounded-xl border border-dashed border-slate-300 px-4">
+            <p className="text-sm font-semibold text-teal-900">No Marked Submissions in Current Scope</p>
+            <p className="text-xs mt-1 text-slate-500">
+              Grant-in-Aid (Aided) submissions are non-marking and are excluded from score rankings.
+            </p>
+          </div>
+        ) : (
+          <div className="h-[380px] w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={stackedData} layout="vertical" margin={{ top: 5, right: 30, left: 20, bottom: 5 }}>
+                <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#f1f5f9" />
+                <XAxis type="number" domain={[0, 200]} tick={{ fontSize: 12, fill: '#64748b' }} axisLine={false} tickLine={false} />
+                <YAxis dataKey="name" type="category" width={150} tick={{ fontSize: 12, fill: '#334155', fontWeight: 600 }} axisLine={false} tickLine={false} />
+                <RechartsTooltip content={<CustomBarTooltip />} cursor={{fill: '#f8fafc', opacity: 0.6}} />
+                <Legend iconType="circle" wrapperStyle={{ fontSize: '12px', paddingTop: '15px' }} />
+                <Bar dataKey="Teaching" stackId="a" fill="#800000" animationDuration={800} radius={[0, 0, 0, 0]} />
+                <Bar dataKey="Research" stackId="a" fill="#475569" animationDuration={800} />
+                <Bar dataKey="Innovation & Grants" stackId="a" fill="#d97706" animationDuration={800} />
+                <Bar dataKey="Dev & Industry" stackId="a" fill="#0f766e" animationDuration={800} />
+                <Bar dataKey="Institutional / Admin" stackId="a" fill="#334155" animationDuration={800} radius={[0, 4, 4, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        )}
       </div>
     </div>
   );
