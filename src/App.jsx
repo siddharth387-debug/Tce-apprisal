@@ -7700,16 +7700,17 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
 
     // Faculty has completed at least one section with valid links and 0 errors!
     const totalScore = scores?.grandTotal || 0;
+    const docNoun = isCurrentUserAided ? 'Annual Faculty Academic Report' : 'appraisal';
     const submitTargetMessage = isCurrentUserRegistrarPersonal
-      ? 'Once submitted, editing will be locked and your appraisal will be routed directly to the Principal for official approval.'
+      ? `Once submitted, editing will be locked and your ${docNoun} will be routed directly to the Principal for official approval.`
       : isCurrentUserHodPersonal
-        ? 'Once submitted, editing will be locked and your appraisal will be routed directly to IQAC and the Principal for official review (bypassing departmental HOD review).'
-        : 'Once submitted, editing will be locked and your appraisal will be routed to the Head of Department (HOD) for official review.';
+        ? `Once submitted, editing will be locked and your ${docNoun} will be routed directly to IQAC and the Principal for official review (bypassing departmental HOD review).`
+        : `Once submitted, editing will be locked and your ${docNoun} will be routed to the Head of Department (HOD) for official review.`;
     setSubmitModalState({
       type: 'confirm',
       title: 'Are you sure you want to submit?',
       message: isCurrentUserAided
-        ? `You are about to submit your Grant-in-Aid (Aided) faculty self-appraisal for academic year ${selectedTimeline} (${validation.completedSectionsCount} section(s) completed). ${submitTargetMessage}`
+        ? `You are about to submit your Grant-in-Aid (Aided) Annual Faculty Academic Report for academic year ${selectedTimeline} (${validation.completedSectionsCount} section(s) completed). ${submitTargetMessage}`
         : `You are about to submit your faculty self-appraisal for academic year ${selectedTimeline} with a calculated score of ${totalScore} / 200 (${validation.completedSectionsCount} section(s) completed). ${submitTargetMessage}`,
       errorList: [],
     });
@@ -8791,7 +8792,9 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
                     <h2 className="mt-1 text-xl font-semibold text-slate-900">
                       {isRegistrar
                         ? 'Campus-Wide Appraisal Overview'
-                        : `Appraisal for ${selectedTimeline}`}
+                        : (isCurrentUserAided
+                            ? `Annual Faculty Academic Report for ${selectedTimeline}`
+                            : `Appraisal for ${selectedTimeline}`)}
                     </h2>
                     <p className="mt-1 text-xs text-slate-500">
                       {isRegistrar
@@ -9130,7 +9133,11 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
             <div className="mt-4 flex flex-col sm:flex-row min-h-20 sm:items-center justify-between gap-3 rounded-lg border border-dashed border-slate-300 bg-slate-50 p-3 sm:px-4 sm:py-3">
               <div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <p className="text-xs font-semibold text-slate-700">Self-Appraisal Workspace: {selectedTimeline}</p>
+                  <p className="text-xs font-semibold text-slate-700">
+                    {isCurrentUserAided
+                      ? `Annual Faculty Academic Report Workspace: ${selectedTimeline}`
+                      : `Self-Appraisal Workspace: ${selectedTimeline}`}
+                  </p>
                   {isCurrentUserAided && (
                     <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-teal-50 text-teal-800 border border-teal-200">
                       🏛️ Grant-in-Aid (Aided • Non-Marking)
@@ -9143,7 +9150,7 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
                         ? `Submission Status: ${activeTimelineRecord.appraisalStatus || 'Submitted'} (Grant-in-Aid — Non-Marking)`
                         : (activeTimelineRecord
                             ? 'Draft Status: In-Progress Draft (Auto-Saved to Cloud) | Grant-in-Aid (Non-Marking)'
-                            : 'Draft Status: Not Started | Click button to open self-appraisal sections.'))
+                            : 'Draft Status: Not Started | Click button to open academic report sections.'))
                     : (isSubmitted
                         ? `Submission Status: ${activeTimelineRecord.appraisalStatus || 'Submitted'} (${activeTimelineRecord.convertedScore || 0} / 200 Marks)`
                         : (activeTimelineRecord
@@ -9156,14 +9163,16 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
                   type="button"
                   onClick={handleProceedToSectionOne}
                   disabled={isFacultySubmissionTemporarilyBlocked}
-                  title={isFacultySubmissionTemporarilyBlocked ? 'Appraisal submission is temporarily blocked' : undefined}
+                  title={isFacultySubmissionTemporarilyBlocked ? (isCurrentUserAided ? 'Academic report submission is temporarily blocked' : 'Appraisal submission is temporarily blocked') : undefined}
                   className={`text-xs py-1.5 px-4 rounded-md font-bold text-white shadow-sm transition flex items-center gap-1.5 disabled:opacity-60 disabled:cursor-not-allowed ${
                     isSubmitted
                       ? 'bg-emerald-700 hover:bg-emerald-800'
                       : 'bg-[#4A1519] hover:bg-[#5a1c22]'
                   }`}
                 >
-                  {isFacultySubmissionTemporarilyBlocked ? '🔒 Continue Appraisal (Temporarily Closed)' : (isSubmitted ? '👁️ View Submitted Appraisal' : '✏️ Continue / Edit Appraisal')}
+                  {isCurrentUserAided
+                    ? (isFacultySubmissionTemporarilyBlocked ? '🔒 Continue Academic Report (Temporarily Closed)' : (isSubmitted ? '👁️ View Submitted Report' : '✏️ Continue / Edit Academic Report'))
+                    : (isFacultySubmissionTemporarilyBlocked ? '🔒 Continue Appraisal (Temporarily Closed)' : (isSubmitted ? '👁️ View Submitted Appraisal' : '✏️ Continue / Edit Appraisal'))}
                 </button>
               </div>
             </div>
@@ -10479,7 +10488,7 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
       ) : (
         <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm shadow-black/5">
           <h3 className="text-sm font-bold uppercase tracking-wide text-gray-700">
-            My Appraisal Submission History
+            {isCurrentUserAided ? 'My Academic Report Submission History' : 'My Appraisal Submission History'}
           </h3>
           <div className="mt-3 overflow-x-auto">
             <table className="min-w-full text-left">
@@ -10487,7 +10496,7 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
                 <tr className="border-b border-slate-200 text-[11px] uppercase tracking-wider text-slate-500">
                   <th className="py-2 px-2">Academic Year</th>
                   <th className="py-2 px-2">Submission Date</th>
-                  <th className="py-2 px-2">{isCurrentUserAided ? 'Appraisal Category' : 'Converted Score'}</th>
+                  <th className="py-2 px-2">{isCurrentUserAided ? 'Report Category' : 'Converted Score'}</th>
                   <th className="py-2 px-2">Status</th>
                   <th className="py-2 px-2">Remarks / Feedback</th>
                   <th className="py-2 px-2">Action</th>
@@ -10497,7 +10506,9 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
                 {mySubmissions.length === 0 ? (
                   <tr>
                     <td colSpan="6" className="text-center py-6 text-xs text-gray-400 italic">
-                      No self-appraisal submissions found for your account ({user?.email}) on the cloud database.
+                      {isCurrentUserAided
+                        ? `No academic report submissions found for your account (${user?.email}) on the cloud database.`
+                        : `No self-appraisal submissions found for your account (${user?.email}) on the cloud database.`}
                     </td>
                   </tr>
                 ) : (
@@ -10782,7 +10793,7 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
             <div>
               <div className="flex flex-wrap items-center gap-2">
                 <p className="text-sm font-bold uppercase tracking-wide text-gray-700">
-                  Self-Appraisal Form
+                  {isCurrentUserAided ? 'Annual Faculty Academic Report' : 'Self-Appraisal Form'}
                 </p>
                 <span className="px-2 py-0.5 rounded-full text-xs font-black bg-[#4A1519] text-white shadow-xs">
                   Academic Year: {selectedTimeline}
@@ -12110,10 +12121,10 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
             <div>
               <p className="text-xs font-medium text-slate-700">
                 {isCurrentUserRegistrarPersonal
-                  ? 'Submit this Section I to IX appraisal directly to the Principal when your added rows are complete.'
+                  ? `Submit this Section I to IX ${isCurrentUserAided ? 'Annual Faculty Academic Report' : 'appraisal'} directly to the Principal when your added rows are complete.`
                   : isCurrentUserHodPersonal
-                    ? 'Submit this Section I to IX HOD self-appraisal directly to IQAC & Principal when your added rows are complete.'
-                    : 'Submit this Section I to IX appraisal to the HoD when your added rows are complete.'}
+                    ? `Submit this Section I to IX ${isCurrentUserAided ? 'HOD Annual Faculty Academic Report' : 'HOD self-appraisal'} directly to IQAC & Principal when your added rows are complete.`
+                    : `Submit this Section I to IX ${isCurrentUserAided ? 'Annual Faculty Academic Report' : 'appraisal'} to the HoD when your added rows are complete.`}
               </p>
               <p className="mt-1 text-[11px] text-slate-500">
                 Empty sections are allowed and will be ignored automatically.
@@ -12155,7 +12166,7 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
           <div className="flex flex-col gap-2 items-start justify-between sm:flex-row sm:items-center xl:shrink-0">
             <div>
               <p className="text-sm font-bold uppercase tracking-wide text-gray-700">
-                {isCurrentUserAided ? 'Appraisal Guide' : 'Scoreboard'}
+                {isCurrentUserAided ? 'Academic Report Guide' : 'Scoreboard'}
               </p>
               <h3 className="mt-1 text-lg font-semibold text-slate-900">
                 {isCurrentUserAided ? 'Section Outline' : 'Summary'}
@@ -12241,10 +12252,10 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
           {isCurrentUserAided ? (
             <div className="mt-2.5 rounded-lg bg-gradient-to-br from-teal-900 to-teal-950 px-3 py-2.5 text-white xl:shrink-0">
               <p className="text-xs font-semibold uppercase tracking-wider text-teal-200">
-                Grant-in-Aid (Aided)
+                Grant-in-Aid (Aided • Non-Marking)
               </p>
               <p className="mt-1 text-sm font-bold text-white">
-                Non-Marking Appraisal
+                Annual Faculty Academic Report
               </p>
               <p className="mt-1 text-[11px] leading-4 text-teal-100/85">
                 Complete relevant fields across Sections I–IX and attach supporting proof links before submitting.
@@ -12524,7 +12535,7 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
                   ? ''
                   : effectiveRole === 'HOD'
                     ? '🏢 HEAD OF DEPARTMENT EVALUATION WORKBENCH'
-                    : '📋 FACULTY APPRAISAL WORKBENCH'}
+                    : (isCurrentUserAided ? '📋 ANNUAL FACULTY ACADEMIC REPORT WORKBENCH' : '📋 FACULTY APPRAISAL WORKBENCH')}
           </span>
           <div className="flex flex-wrap items-center gap-2 sm:gap-3">
             {/* Real-time Cloud Auto-Save Status Pill */}
@@ -12822,7 +12833,7 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
               <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 space-y-2.5">
                 <div className="flex items-center justify-between text-xs">
                   <span className="text-slate-500 font-semibold">
-                    {isCurrentUserAided ? 'Appraisal Category:' : 'Self-Evaluated Grand Total:'}
+                    {isCurrentUserAided ? 'Report Category:' : 'Self-Evaluated Grand Total:'}
                   </span>
                   <span className={`font-bold text-sm ${isCurrentUserAided ? 'text-teal-800' : 'text-[#4A1519]'}`}>
                     {isCurrentUserAided ? 'Grant-in-Aid (Aided — Non-Marking)' : `${scores?.grandTotal || 0} / 200 Marks`}
@@ -12863,7 +12874,7 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
                 </div>
                 <div className="flex items-center justify-between">
                   <span className="text-emerald-800 font-semibold">
-                    {isCurrentUserAided ? 'Appraisal Category:' : 'Recorded Score:'}
+                    {isCurrentUserAided ? 'Report Category:' : 'Recorded Score:'}
                   </span>
                   <span className="font-bold text-emerald-950 text-sm">
                     {isCurrentUserAided ? 'Grant-in-Aid (Aided — Non-Marking)' : `${scores?.grandTotal || 0} / 200`}
