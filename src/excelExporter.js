@@ -106,7 +106,7 @@ export const exportAppraisalToExcel = async ({
     }, 0);
 
     const aidedDomains = [
-      ['Section I', 'Teaching & Learning', ['coursesHandled', 'courseFiles', 'coursesDesigned', 'valueAdded', 'innovativeMethods', 'studioPedagogy', 'educationalTours', 'academicCollaborations', 'mentoring', 'certifications', 'studentFeedback', 'resultAnalysis', 'coAttainment']],
+      ['Section I', 'Teaching & Learning', ['coursesHandled', 'courseFiles', 'coursesDesigned', 'valueAdded', 'innovativeMethods', 'studioPedagogy', 'educationalTours', 'academicCollaborations', 'mentoring', 'certifications', 'studentFeedback']],
       ['Section II', 'Research Publications', ['journalPapers', 'citationsReceived', 'q1Citations', 'bookPublications', 'conferencePapers', 'researchCollaborations', 'creativeScholarship', 'phdRegistered', 'phdAwarded']],
       ['Section III', 'Patents & Innovation', ['patentsPublished', 'patentsGranted', 'transferOfTechnology', 'prototypesDeveloped', 'hackathonPrizes', 'designPatents']],
       ['Section IV', 'Sponsored Research & Consultancy', ['researchProjects', 'consultancyProjects']],
@@ -264,8 +264,10 @@ export const exportAppraisalToExcel = async ({
   pushFlatRows('Teaching', '1.5 Innovative Methods', sectionData.innovativeMethods, ['courseCode', 'section', 'method']);
   pushFlatRows('Teaching', '1.8 Certifications', sectionData.certifications, ['courseName', 'platform', 'certType']);
   pushFlatRows('Teaching', '1.9 Student Feedback', sectionData.studentFeedback, ['courseCode', 'feedbackPct']);
-  pushFlatRows('Teaching', '1.10 Result Analysis', sectionData.resultAnalysis, ['courseCode', 'section', 'courseName', 'passPercentage']);
-  pushFlatRows('Teaching', '1.11 CO Attainment', sectionData.coAttainment, ['courseCode', 'section', 'courseName', 'attainmentPct']);
+  if (!isAidedDoc) {
+    pushFlatRows('Teaching', '1.10 Result Analysis', sectionData.resultAnalysis, ['courseCode', 'section', 'courseName', 'passPercentage']);
+    pushFlatRows('Teaching', '1.11 CO Attainment', sectionData.coAttainment, ['courseCode', 'section', 'courseName', 'attainmentPct']);
+  }
 
   // Section 2 & 3 & 4 (Research)
   pushFlatRows('Research', '2.1 Journal Papers', sectionData.journalPapers, ['paperTitle', 'journalName', 'tier']);

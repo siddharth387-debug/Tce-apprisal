@@ -133,7 +133,7 @@ export function isAidedFacultyRecord(recordOrUser) {
 }
 
 export const AIDED_SECTION_SUBTITLES = {
-  I: 'Enter courses handled, course files, design, collaborations, mentoring, feedback, results & CO attainment details',
+  I: 'Enter courses handled, course files, design, collaborations, mentoring & student feedback details',
   II: 'Jan-Dec Calendar Year • Enter journal papers, citations, books, conferences, collaborations & PhD scholars',
   III: 'Enter patents published/granted, technology transfers, prototypes & prize-winning hackathons',
   IV: 'Enter sponsored research projects and consultancy work details with supporting documents',

@@ -492,14 +492,14 @@ export default function AppraisalPrintDocument({
           { key: 'feedbackPct', label: 'Feedback Avg / %' },
           { key: 'evidenceLink', label: 'Evidence Link', isLink: true },
         ], sectionData.studentFeedback, '1.9')}
-        {renderTable('1.10 Result Analysis', [
+        {!isAidedDoc && renderTable('1.10 Result Analysis', [
           { key: 'courseCode', label: 'Course Code' },
           { key: 'section', label: 'Section' },
           { key: 'courseName', label: 'Course Name' },
           { key: 'passPercentage', label: 'Pass %' },
           { key: 'evidenceLink', label: 'Evidence Link', isLink: true },
         ], sectionData.resultAnalysis, '1.10')}
-        {renderTable('1.11 CO Attainment', [
+        {!isAidedDoc && renderTable('1.11 CO Attainment', [
           { key: 'courseCode', label: 'Course Code' },
           { key: 'section', label: 'Section' },
           { key: 'courseName', label: 'Course Name' },
