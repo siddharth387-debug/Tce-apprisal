@@ -654,6 +654,7 @@ export const AppraisalFormContext = React.createContext({
   hackathonPrizes: [],
   hackathonMentoring: [],
   hideMarkingScheme: false,
+  skipValidation: false,
   isArch: false,
 });
 
@@ -665,6 +666,15 @@ function isMeaningfullyFilledRow(row) {
     if (k === 'id') return false;
     if (isPlaceholderValue(v)) return false;
     return !DEFAULT_ONLY_KEYS.has(k) || k === 'evidenceLink';
+  });
+}
+
+function isAidedFilledRow(row) {
+  if (!row || typeof row !== 'object') return false;
+  return Object.entries(row).some(([k, v]) => {
+    if (k === 'id' || k === 'evidenceSubmitted') return false;
+    if (isPlaceholderValue(v)) return false;
+    return String(v).trim() !== '';
   });
 }
 
@@ -2336,6 +2346,7 @@ function DynamicArraySection({
   const effectiveSetActiveSub = setActiveSubsection || formContext.setActiveSubsection;
   const subKey = title ? title.match(/^(\d+\.\d+(\.\d+)?)/)?.[1] : null;
   const hideMarkingScheme = Boolean(formContext.hideMarkingScheme);
+  const skipValidation = Boolean(formContext.skipValidation);
   const formIsArch = Boolean(formContext.isArch);
 
   const effectiveCalendarType = useMemo(() => {
@@ -2363,6 +2374,7 @@ function DynamicArraySection({
   };
 
   const getFieldErrorText = (row, columnName) => {
+    if (skipValidation) return '';
     if (columnName === 'toDate' && Boolean(row.isTillDate)) {
       return '';
     }
@@ -2468,6 +2480,7 @@ function DynamicArraySection({
   };
 
   const hasRowColumnError = (row, column) => {
+    if (skipValidation) return false;
     if (column.condition && !column.condition(row)) return false;
     if (column.isCalculatedDays || column.isReadOnly) return false;
     if (column.name === 'toDate' && Boolean(row.isTillDate)) return false;
@@ -2543,7 +2556,7 @@ function DynamicArraySection({
             ariaLabel={fieldPlaceholder}
             allowClear={true}
             currentAcademicYear={effectiveBatch}
-            restrictToBatch={Boolean(column.restrictToBatch || column.name === 'period')}
+            restrictToBatch={!skipValidation && Boolean(column.restrictToBatch || column.name === 'period')}
           />
           {getFieldErrorText(row, column.name) ? (
             <span className="mt-1 block text-[11px] sm:text-[10px] text-rose-600 font-medium break-words leading-tight">
@@ -2613,7 +2626,8 @@ function DynamicArraySection({
           title={fieldPlaceholder}
           ariaLabel={fieldPlaceholder}
           onFocus={handleFieldFocus}
-          errorText={column.name === 'toDate' && Boolean(row.isTillDate) ? '' : getFieldErrorText(row, column.name)}
+          skipValidation={skipValidation}
+          errorText={skipValidation || (column.name === 'toDate' && Boolean(row.isTillDate)) ? '' : getFieldErrorText(row, column.name)}
         />
       );
     }
@@ -2683,8 +2697,9 @@ function DynamicArraySection({
           placeholder={fieldPlaceholder}
           title={fieldPlaceholder}
           ariaLabel={fieldPlaceholder}
-          hasError={hasRowColumnError(row, column)}
-          errorText={getFieldErrorText(row, column.name)}
+          skipValidation={skipValidation}
+          hasError={!skipValidation && hasRowColumnError(row, column)}
+          errorText={skipValidation ? '' : getFieldErrorText(row, column.name)}
         />
       );
     }
@@ -2751,7 +2766,7 @@ function DynamicArraySection({
           <input
             type="number"
             min={column.min ?? 0}
-            {...(column.isLakhs ? {} : (getNumericFieldMax(column) !== undefined ? { max: getNumericFieldMax(column) } : {}))}
+            {...(skipValidation || column.isLakhs ? {} : (getNumericFieldMax(column) !== undefined ? { max: getNumericFieldMax(column) } : {}))}
             {...(column.isLakhs ? { step: 'any' } : isWhole ? { step: '1' } : (getNumericFieldMax(column) === 100 ? { step: 'any' } : { step: '1' }))}
             value={row[column.name] ?? ''}
             onFocus={handleFieldFocus}
@@ -2761,24 +2776,26 @@ function DynamicArraySection({
             onPaste={(e) => {
               e.preventDefault();
               const pasted = e.clipboardData.getData('text');
+              const fieldMaxLimit = skipValidation ? undefined : getNumericFieldMax(column);
               if (column.isLakhs) {
                 onChange(row.id, column.name, pasted.trim());
               } else if (isWhole) {
-                const sanitized = sanitizeWholeNumberInput(pasted, getNumericFieldMax(column));
+                const sanitized = sanitizeWholeNumberInput(pasted, fieldMaxLimit);
                 onChange(row.id, column.name, sanitized);
               } else {
-                const sanitized = sanitizeCountInput(pasted, getNumericFieldMax(column));
+                const sanitized = sanitizeCountInput(pasted, fieldMaxLimit);
                 onChange(row.id, column.name, sanitized);
               }
             }}
             onChange={(e) => {
+              const fieldMaxLimit = skipValidation ? undefined : getNumericFieldMax(column);
               if (column.isLakhs) {
                 onChange(row.id, column.name, e.target.value);
               } else if (isWhole) {
-                const sanitized = sanitizeWholeNumberInput(e.target.value, getNumericFieldMax(column));
+                const sanitized = sanitizeWholeNumberInput(e.target.value, fieldMaxLimit);
                 onChange(row.id, column.name, sanitized);
               } else {
-                onChange(row.id, column.name, sanitizeCountInput(e.target.value, getNumericFieldMax(column)));
+                onChange(row.id, column.name, sanitizeCountInput(e.target.value, fieldMaxLimit));
               }
             }}
             onBlur={(event) => {
@@ -2935,7 +2952,7 @@ function DynamicArraySection({
         </div>
       )}
 
-      {sectionError ? (
+      {!skipValidation && sectionError ? (
         <div className="mt-2.5 rounded-lg border border-red-200 bg-red-50/70 p-2 text-xs font-semibold text-rose-700">
           ⚠️ {sectionError}
         </div>
@@ -3412,7 +3429,7 @@ function DetailedReviewView({ appraisal, onClose, hodControls, principalControls
     }
   };
 
-  const isRowBlank = (row) => !isMeaningfullyFilledRow(row);
+  const isRowBlank = (row) => (isAidedRecord ? !isAidedFilledRow(row) : !isMeaningfullyFilledRow(row));
 
   const isRowIncomplete = (row, fields) => {
     if (isRowBlank(row)) return false;
@@ -7111,7 +7128,7 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
     }
   }, [activeTimelineRecord, masterAppraisalMode]);
   const sectionValidation = useMemo(() => {
-    const rowErrors = {
+    const emptyRowErrors = {
       coursesHandled: {},
       courseFiles: {},
       coAttainment: {},
@@ -7124,6 +7141,23 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
       studentFeedback: {},
       mentoring: {},
     };
+
+    if (isCurrentUserAided) {
+      return {
+        rowErrors: emptyRowErrors,
+        mentoringErrors: {
+          menteeCount: false,
+          batch: false,
+          description: false,
+          evidenceLink: false,
+        },
+        mentoringTouched: false,
+        errorCount: 0,
+        hasErrors: false,
+      };
+    }
+
+    const rowErrors = emptyRowErrors;
 
     const validateRows = (key, columns) => {
       const rows = currentSectionData[key] || [];
@@ -7204,6 +7238,7 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
     studentFeedbackColumns,
     mentoringColumns,
     selectedTimeline,
+    isCurrentUserAided,
   ]);
 
   const mySubmissions = useMemo(() => {
@@ -7327,6 +7362,43 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
   };
 
   const validateAppraisalForSubmission = useCallback((formData) => {
+    if (isCurrentUserAided) {
+      const data = formData && typeof formData === 'object' ? formData : {};
+      const aidedSectionKeys = [
+        { number: 1, keys: ['coursesHandled', 'courseFiles', 'coAttainment', 'coursesDesigned', 'valueAdded', 'resultAnalysis', 'innovativeMethods', 'certifications', 'academicCollaborations', 'mentoring', 'studentFeedback', 'studioPedagogy', 'educationalTours'] },
+        { number: 2, keys: ['journalPapers', 'bookPublications', 'conferencePapers', 'researchCollaborations', 'phdRegistered', 'phdAwarded', 'creativeScholarship'] },
+        { number: 3, keys: ['patentsPublished', 'patentsGranted', 'transferOfTechnology', 'prototypesDeveloped', 'hackathonPrizes', 'designPatents'] },
+        { number: 4, keys: ['researchProjects', 'consultancyProjects'] },
+        { number: 5, keys: ['internationalEngagement', 'visitingPositions', 'foreignFaculty', 'reputationSurvey', 'nirfSurvey', 'internationalDesignStudio'] },
+        { number: 6, keys: ['fdpAttended', 'programsOrganized', 'resourcePerson', 'professionalMembership', 'editorialBoard', 'moocDeveloped'] },
+        { number: 7, keys: ['partialDelivery', 'industrialVisits', 'facultyInternships', 'employerEngagement'] },
+        { number: 8, keys: ['projectPublications', 'hackathonMentoring', 'startupSupport', 'studentExhibitions'] },
+        { number: 9, keys: ['deptActivities', 'collegeActivities', 'adminResponsibilities'] },
+      ];
+      const completedSections = new Set();
+      aidedSectionKeys.forEach((sec) => {
+        const hasAnyRow = sec.keys.some((k) => Array.isArray(data[k]) && data[k].some(isAidedFilledRow));
+        if (hasAnyRow) completedSections.add(sec.number);
+      });
+      if (
+        isNonEmpty(data?.citationsReceived?.totalCount) ||
+        isNonEmpty(data?.citationsReceived?.evidenceLink) ||
+        isNonEmpty(data?.q1Citations?.totalCount) ||
+        isNonEmpty(data?.q1Citations?.evidenceLink)
+      ) {
+        completedSections.add(2);
+      }
+      if (!Array.isArray(data?.mentoring) && data?.mentoring && isAidedFilledRow(data.mentoring)) {
+        completedSections.add(1);
+      }
+      return {
+        canSubmit: true,
+        completedSectionsCount: completedSections.size,
+        completedSections: Array.from(completedSections),
+        errorList: [],
+      };
+    }
+
     if (!formData || typeof formData !== 'object') {
       return {
         canSubmit: false,
@@ -7664,7 +7736,7 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
     partialDeliveryColumns, industrialVisitsColumns, facultyInternshipsColumns, employerEngagementColumns,
     projectPublicationsColumns, hackathonMentoringColumns, startupSupportColumns, studentExhibitionsColumns,
     deptActivitiesColumns, collegeActivitiesColumns, adminResponsibilitiesColumns,
-    mentoringColumns, selectedTimeline
+    mentoringColumns, selectedTimeline, isCurrentUserAided
   ]);
 
   const handleInitiateSubmit = () => {
@@ -7746,84 +7818,87 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
       setSubmitSuccess('');
 
       const formData = currentSectionData;
+      const cleanForSubmit = (arr) => (isCurrentUserAided
+        ? (Array.isArray(arr) ? arr.filter(isAidedFilledRow) : [])
+        : cleanSectionArray(arr));
 
       const cleanedSection1Data = {
         ...formData,
-        coursesHandled: cleanSectionArray(formData.coursesHandled),
-        courseFiles: cleanSectionArray(formData.courseFiles),
-        coAttainment: cleanSectionArray(formData.coAttainment),
-        coursesDesigned: cleanSectionArray(formData.coursesDesigned),
-        valueAdded: cleanSectionArray(formData.valueAdded),
-        resultAnalysis: cleanSectionArray(formData.resultAnalysis),
-        innovativeMethods: cleanSectionArray(formData.innovativeMethods),
-        studioPedagogy: cleanSectionArray(formData.studioPedagogy),
-        educationalTours: cleanSectionArray(formData.educationalTours),
-        academicCollaborations: cleanSectionArray(formData.academicCollaborations),
-        certifications: cleanSectionArray(formData.certifications),
-        studentFeedback: cleanSectionArray(formData.studentFeedback),
-        mentoring: Array.isArray(formData.mentoring) ? cleanSectionArray(formData.mentoring) : (formData.mentoring || {}),
+        coursesHandled: cleanForSubmit(formData.coursesHandled),
+        courseFiles: cleanForSubmit(formData.courseFiles),
+        coAttainment: cleanForSubmit(formData.coAttainment),
+        coursesDesigned: cleanForSubmit(formData.coursesDesigned),
+        valueAdded: cleanForSubmit(formData.valueAdded),
+        resultAnalysis: cleanForSubmit(formData.resultAnalysis),
+        innovativeMethods: cleanForSubmit(formData.innovativeMethods),
+        studioPedagogy: cleanForSubmit(formData.studioPedagogy),
+        educationalTours: cleanForSubmit(formData.educationalTours),
+        academicCollaborations: cleanForSubmit(formData.academicCollaborations),
+        certifications: cleanForSubmit(formData.certifications),
+        studentFeedback: cleanForSubmit(formData.studentFeedback),
+        mentoring: Array.isArray(formData.mentoring) ? cleanForSubmit(formData.mentoring) : (formData.mentoring || {}),
       };
 
       const cleanedSection2Data = {
-        journalPapers: cleanSectionArray(formData.journalPapers),
+        journalPapers: cleanForSubmit(formData.journalPapers),
         citationsReceived: formData.citationsReceived || { totalCount: '', evidenceLink: '' },
         q1Citations: formData.q1Citations || { totalCount: '', evidenceLink: '' },
-        bookPublications: cleanSectionArray(formData.bookPublications),
-        conferencePapers: cleanSectionArray(formData.conferencePapers),
-        researchCollaborations: cleanSectionArray(formData.researchCollaborations),
-        creativeScholarship: cleanSectionArray(formData.creativeScholarship),
-        phdRegistered: cleanSectionArray(formData.phdRegistered),
-        phdAwarded: cleanSectionArray(formData.phdAwarded),
+        bookPublications: cleanForSubmit(formData.bookPublications),
+        conferencePapers: cleanForSubmit(formData.conferencePapers),
+        researchCollaborations: cleanForSubmit(formData.researchCollaborations),
+        creativeScholarship: cleanForSubmit(formData.creativeScholarship),
+        phdRegistered: cleanForSubmit(formData.phdRegistered),
+        phdAwarded: cleanForSubmit(formData.phdAwarded),
       };
 
       const cleanedSection3Data = {
-        patentsPublished: cleanSectionArray(formData.patentsPublished),
-        patentsGranted: cleanSectionArray(formData.patentsGranted),
-        transferOfTechnology: cleanSectionArray(formData.transferOfTechnology),
-        prototypesDeveloped: cleanSectionArray(formData.prototypesDeveloped),
-        hackathonPrizes: cleanSectionArray(formData.hackathonPrizes),
-        designPatents: cleanSectionArray(formData.designPatents),
+        patentsPublished: cleanForSubmit(formData.patentsPublished),
+        patentsGranted: cleanForSubmit(formData.patentsGranted),
+        transferOfTechnology: cleanForSubmit(formData.transferOfTechnology),
+        prototypesDeveloped: cleanForSubmit(formData.prototypesDeveloped),
+        hackathonPrizes: cleanForSubmit(formData.hackathonPrizes),
+        designPatents: cleanForSubmit(formData.designPatents),
       };
 
       const cleanedSection4Data = {
-        researchProjects: cleanSectionArray(formData.researchProjects).map(r => ({
+        researchProjects: cleanForSubmit(formData.researchProjects).map(r => ({
           ...r,
           completedDate: r.status === 'Completed' ? (r.completedDate || '') : ''
         })),
-        consultancyProjects: cleanSectionArray(formData.consultancyProjects),
+        consultancyProjects: cleanForSubmit(formData.consultancyProjects),
       };
 
       const cleanedSection5Data = {
-        internationalEngagement: cleanSectionArray(formData.internationalEngagement),
-        visitingPositions: cleanSectionArray(formData.visitingPositions).map(r => ({
+        internationalEngagement: cleanForSubmit(formData.internationalEngagement),
+        visitingPositions: cleanForSubmit(formData.visitingPositions).map(r => ({
           ...r,
           duration: (r.fromDate && r.toDate) ? calculateInclusiveDays(r.fromDate, r.toDate) : (r.duration || '')
         })),
-        foreignFaculty: cleanSectionArray(formData.foreignFaculty),
-        reputationSurvey: cleanSectionArray(formData.reputationSurvey).map(r => ({
+        foreignFaculty: cleanForSubmit(formData.foreignFaculty),
+        reputationSurvey: cleanForSubmit(formData.reputationSurvey).map(r => ({
           ...r,
           startDate: r.date || r.startDate || '',
           evidenceSubmitted: r.evidenceSubmitted || 'Yes',
           submitted: r.submitted || r.evidenceSubmitted || 'Yes'
         })),
-        nirfSurvey: cleanSectionArray(formData.nirfSurvey).map(r => ({
+        nirfSurvey: cleanForSubmit(formData.nirfSurvey).map(r => ({
           ...r,
           startDate: r.date || r.startDate || '',
           evidenceSubmitted: r.evidenceSubmitted || 'Yes',
           submitted: r.submitted || r.evidenceSubmitted || 'Yes'
         })),
-        internationalDesignStudio: cleanSectionArray(formData.internationalDesignStudio),
+        internationalDesignStudio: cleanForSubmit(formData.internationalDesignStudio),
       };
 
       const cleanedSection6Data = {
-        fdpAttended: cleanSectionArray(formData.fdpAttended),
-        programsOrganized: cleanSectionArray(formData.programsOrganized),
-        resourcePerson: cleanSectionArray(formData.resourcePerson),
-        professionalMembership: cleanSectionArray(formData.professionalMembership).map(r => ({
+        fdpAttended: cleanForSubmit(formData.fdpAttended),
+        programsOrganized: cleanForSubmit(formData.programsOrganized),
+        resourcePerson: cleanForSubmit(formData.resourcePerson),
+        professionalMembership: cleanForSubmit(formData.professionalMembership).map(r => ({
           ...r,
           status: r.status || 'Active'
         })),
-        editorialBoard: cleanSectionArray(formData.editorialBoard).map(r => ({
+        editorialBoard: cleanForSubmit(formData.editorialBoard).map(r => ({
           ...r,
           isTillDate: Boolean(r.isTillDate),
           toDate: Boolean(r.isTillDate) ? '' : (r.toDate || ''),
@@ -7831,7 +7906,7 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
             ? (Boolean(r.isTillDate) ? `${r.fromDate || ''} to Present` : (r.fromDate && r.toDate ? `${r.fromDate} to ${r.toDate}` : (r.fromDate || '')))
             : (r.period || '')
         })),
-        moocDeveloped: cleanSectionArray(formData.moocDeveloped).map(r => {
+        moocDeveloped: cleanForSubmit(formData.moocDeveloped).map(r => {
           const intFilled = r.internalStudents !== undefined && r.internalStudents !== '';
           const extFilled = r.externalStudents !== undefined && r.externalStudents !== '';
           return {
@@ -7847,23 +7922,23 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
       };
 
       const cleanedSection7Data = {
-        partialDelivery: cleanSectionArray(formData.partialDelivery),
-        industrialVisits: cleanSectionArray(formData.industrialVisits),
-        facultyInternships: cleanSectionArray(formData.facultyInternships),
-        employerEngagement: cleanSectionArray(formData.employerEngagement),
+        partialDelivery: cleanForSubmit(formData.partialDelivery),
+        industrialVisits: cleanForSubmit(formData.industrialVisits),
+        facultyInternships: cleanForSubmit(formData.facultyInternships),
+        employerEngagement: cleanForSubmit(formData.employerEngagement),
       };
 
       const cleanedSection8Data = {
-        projectPublications: cleanSectionArray(formData.projectPublications),
-        hackathonMentoring: cleanSectionArray(formData.hackathonMentoring),
-        startupSupport: cleanSectionArray(formData.startupSupport),
-        studentExhibitions: cleanSectionArray(formData.studentExhibitions),
+        projectPublications: cleanForSubmit(formData.projectPublications),
+        hackathonMentoring: cleanForSubmit(formData.hackathonMentoring),
+        startupSupport: cleanForSubmit(formData.startupSupport),
+        studentExhibitions: cleanForSubmit(formData.studentExhibitions),
       };
 
       const cleanedSection9Data = {
-        deptActivities: cleanSectionArray(formData.deptActivities),
-        collegeActivities: cleanSectionArray(formData.collegeActivities),
-        adminResponsibilities: cleanSectionArray(formData.adminResponsibilities),
+        deptActivities: cleanForSubmit(formData.deptActivities),
+        collegeActivities: cleanForSubmit(formData.collegeActivities),
+        adminResponsibilities: cleanForSubmit(formData.adminResponsibilities),
       };
 
       const totalScoreToSubmit = scores?.grandTotal || 0;
@@ -10775,6 +10850,7 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
         hackathonPrizes: currentSectionData.hackathonPrizes || [],
         hackathonMentoring: currentSectionData.hackathonMentoring || [],
         hideMarkingScheme: isCurrentUserAided,
+        skipValidation: isCurrentUserAided,
         isArch,
       }}
     >
@@ -11329,12 +11405,13 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
                           placeholder="Supporting Document Link"
                           title="Supporting Document Link for Citations Received"
                           ariaLabel="Supporting Document Link for Citations Received"
-                          hasError={
+                          skipValidation={isCurrentUserAided}
+                          hasError={!isCurrentUserAided && (
                             (Number(currentSectionData.citationsReceived?.totalCount || 0) > 0 && !String(currentSectionData.citationsReceived?.evidenceLink || '').trim()) ||
                             (Boolean(String(currentSectionData.citationsReceived?.evidenceLink || '').trim()) && !parseLink(currentSectionData.citationsReceived?.evidenceLink).valid)
-                          }
+                          )}
                           errorText={
-                            Number(currentSectionData.citationsReceived?.totalCount || 0) > 0 && !String(currentSectionData.citationsReceived?.evidenceLink || '').trim()
+                            !isCurrentUserAided && Number(currentSectionData.citationsReceived?.totalCount || 0) > 0 && !String(currentSectionData.citationsReceived?.evidenceLink || '').trim()
                               ? 'Supporting link required (e.g. Google Drive link).'
                               : ''
                           }
@@ -11425,12 +11502,13 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
                           placeholder="Supporting Document Link"
                           title="Supporting Document Link for Q1 Citations"
                           ariaLabel="Supporting Document Link for Q1 Citations"
-                          hasError={
+                          skipValidation={isCurrentUserAided}
+                          hasError={!isCurrentUserAided && (
                             (Number(currentSectionData.q1Citations?.totalCount || 0) > 0 && !String(currentSectionData.q1Citations?.evidenceLink || '').trim()) ||
                             (Boolean(String(currentSectionData.q1Citations?.evidenceLink || '').trim()) && !parseLink(currentSectionData.q1Citations?.evidenceLink).valid)
-                          }
+                          )}
                           errorText={
-                            Number(currentSectionData.q1Citations?.totalCount || 0) > 0 && !String(currentSectionData.q1Citations?.evidenceLink || '').trim()
+                            !isCurrentUserAided && Number(currentSectionData.q1Citations?.totalCount || 0) > 0 && !String(currentSectionData.q1Citations?.evidenceLink || '').trim()
                               ? 'Supporting link required (e.g. Google Drive link).'
                               : ''
                           }
@@ -11823,7 +11901,7 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
                 const fdpList = currentSectionData.fdpAttended || [];
                 const hasFdp = fdpList.some((r) => isMeaningfullyFilledRow(r));
                 const totDur = fdpList.reduce((acc, r) => acc + (Number(r.duration) || 0), 0);
-                const fdpError = (hasFdp && totDur < 5) ? `Total duration must be at least 5 days (currently ${totDur})` : null;
+                const fdpError = (!isCurrentUserAided && hasFdp && totDur < 5) ? `Total duration must be at least 5 days (currently ${totDur})` : null;
                 return (
                   <DynamicArraySection
                     title="6.1 FDP / STTP Attended (5 days and above)"

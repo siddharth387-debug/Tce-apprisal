@@ -249,6 +249,7 @@ export default function AppDateInput({
   onFocus,
   onBlur,
   errorText = '',
+  skipValidation = false,
 }) {
   const [userInteracted, setUserInteracted] = useState(false);
 
@@ -311,7 +312,7 @@ export default function AppDateInput({
 
   // Determine current validation error
   const getValidationError = () => {
-    if (disabled || !value) return '';
+    if (skipValidation || disabled || !value) return '';
     const iso = parseDateStringToIso(value);
     if (iso === 'invalid') {
       return 'Enter a valid date (DD.MM.YYYY or YYYY-MM-DD)';
@@ -333,7 +334,7 @@ export default function AppDateInput({
     return '';
   };
 
-  const validationError = disabled ? '' : (errorText || getValidationError());
+  const validationError = (skipValidation || disabled) ? '' : (errorText || getValidationError());
   const hasError = Boolean(validationError);
 
   // Ensure value provided to input is in YYYY-MM-DD format if valid ISO
@@ -344,8 +345,8 @@ export default function AppDateInput({
       <input
         type="date"
         value={inputValue}
-        min={effectiveMin}
-        max={effectiveMax}
+        min={skipValidation ? undefined : effectiveMin}
+        max={skipValidation ? undefined : effectiveMax}
         onChange={handleNativeChange}
         onPaste={handlePaste}
         onFocus={onFocus}

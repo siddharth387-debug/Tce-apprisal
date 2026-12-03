@@ -167,6 +167,7 @@ export default function AppLinkInput({
   ariaLabel = '',
   hasError = false,
   errorText = '',
+  skipValidation = false,
   className = '',
 }) {
   const [hintText, setHintText] = useState('');
@@ -194,6 +195,11 @@ export default function AppLinkInput({
 
   const handleChange = (e) => {
     const rawVal = e.target.value;
+    if (skipValidation) {
+      if (blurError) setBlurError(null);
+      if (onChange) onChange(rawVal);
+      return;
+    }
     const result = sanitizeLinkInput(rawVal, value || '');
     if (result.accepted) {
       if (blurError) {
@@ -211,6 +217,10 @@ export default function AppLinkInput({
   };
 
   const handlePaste = (e) => {
+    if (skipValidation) {
+      if (blurError) setBlurError(null);
+      return;
+    }
     e.preventDefault();
     const pasted = (e.clipboardData.getData('text') || '').trim();
     if (/^https?:\/\//i.test(pasted) && !/\s/.test(pasted)) {
@@ -229,6 +239,11 @@ export default function AppLinkInput({
   };
 
   const handleBlur = (e) => {
+    if (skipValidation) {
+      setBlurError(null);
+      if (onBlur) onBlur(e);
+      return;
+    }
     const currentVal = (value || '').trim();
     if (currentVal) {
       const parsed = parseLink(currentVal);
@@ -245,8 +260,8 @@ export default function AppLinkInput({
     }
   };
 
-  const displayError = hintText || blurError || errorText;
-  const isErr = Boolean(displayError || hasError);
+  const displayError = skipValidation ? '' : (hintText || blurError || errorText);
+  const isErr = skipValidation ? false : Boolean(displayError || hasError);
 
   const baseInputClass = className || `w-full rounded-md border ${
     isErr ? 'border-red-400' : 'border-slate-200'
