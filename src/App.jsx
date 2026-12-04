@@ -313,7 +313,7 @@ export const getSectionAndSubsectionLabel = (subKey) => {
   return subName;
 };
 
-export const getScoreboardSectionConfig = (sectionId, isArch, scores = {}, isAided = false) => {
+export const getScoreboardSectionConfig = (sectionId, isArch, scores = {}) => {
   const configs = {
     'I': {
       title: 'SECTION I SUBTOTAL',
@@ -337,10 +337,8 @@ export const getScoreboardSectionConfig = (sectionId, isArch, scores = {}, isAid
         { key: '1.7', label: '1.7 Mentoring System', value: scores.sub1_7 || 0, max: 2 },
         { key: '1.8', label: '1.8 NPTEL Certifications', value: scores.sub1_8 || 0, max: 4 },
         { key: '1.9', label: '1.9 Student Feedback', value: scores.sub1_9 || 0, max: 4 },
-        ...(!isAided ? [
-          { key: '1.10', label: '1.10 Result Analysis', value: scores.sub1_10 || 0, max: isArch ? 3 : 5 },
-          { key: '1.11', label: '1.11 CO Attainment %', value: scores.sub1_11 || 0, max: isArch ? 3 : 4 },
-        ] : []),
+        { key: '1.10', label: '1.10 Result Analysis', value: scores.sub1_10 || 0, max: isArch ? 3 : 5 },
+        { key: '1.11', label: '1.11 CO Attainment %', value: scores.sub1_11 || 0, max: isArch ? 3 : 4 },
       ],
     },
     'II': {
@@ -3604,10 +3602,8 @@ function DetailedReviewView({ appraisal, onClose, hodControls, principalControls
     ]),
     { label: '1.8 NPTEL Certifications', rows: (sec1.certifications || []).filter(r => !isRowBlank(r)), fields: ['courseName', 'platform', 'certType', 'evidenceLink'] },
     { label: '1.9 Student Feedback', rows: (sec1.studentFeedback || []).filter(r => !isRowBlank(r)), fields: ['courseName', 'feedbackPct', 'evidenceLink'] },
-    ...(!isAidedRecord ? [
-      { label: '1.10 Result Analysis', rows: (sec1.resultAnalysis || []).filter(r => !isRowBlank(r)), fields: ['courseCode', 'courseName', 'passPercentage', 'evidenceLink'] },
-      { label: '1.11 CO Attainment %', rows: (sec1.coAttainment || []).filter(r => !isRowBlank(r)), fields: ['courseCode', 'courseName', 'attainmentPct', 'evidenceLink'] },
-    ] : []),
+    { label: '1.10 Result Analysis', rows: (sec1.resultAnalysis || []).filter(r => !isRowBlank(r)), fields: ['courseCode', 'courseName', 'passPercentage', 'evidenceLink'] },
+    { label: '1.11 CO Attainment %', rows: (sec1.coAttainment || []).filter(r => !isRowBlank(r)), fields: ['courseCode', 'courseName', 'attainmentPct', 'evidenceLink'] },
   ];
 
   const section2Arrays = [
@@ -7369,7 +7365,7 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
     if (isCurrentUserAided) {
       const data = formData && typeof formData === 'object' ? formData : {};
       const aidedSectionKeys = [
-        { number: 1, keys: ['coursesHandled', 'courseFiles', 'coursesDesigned', 'valueAdded', 'innovativeMethods', 'certifications', 'academicCollaborations', 'mentoring', 'studentFeedback', 'studioPedagogy', 'educationalTours'] },
+        { number: 1, keys: ['coursesHandled', 'courseFiles', 'coAttainment', 'coursesDesigned', 'valueAdded', 'resultAnalysis', 'innovativeMethods', 'certifications', 'academicCollaborations', 'mentoring', 'studentFeedback', 'studioPedagogy', 'educationalTours'] },
         { number: 2, keys: ['journalPapers', 'bookPublications', 'conferencePapers', 'researchCollaborations', 'phdRegistered', 'phdAwarded', 'creativeScholarship'] },
         { number: 3, keys: ['patentsPublished', 'patentsGranted', 'transferOfTechnology', 'prototypesDeveloped', 'hackathonPrizes', 'designPatents'] },
         { number: 4, keys: ['researchProjects', 'consultancyProjects'] },
@@ -7830,10 +7826,10 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
         ...formData,
         coursesHandled: cleanForSubmit(formData.coursesHandled),
         courseFiles: cleanForSubmit(formData.courseFiles),
-        coAttainment: isCurrentUserAided ? [] : cleanForSubmit(formData.coAttainment),
+        coAttainment: cleanForSubmit(formData.coAttainment),
         coursesDesigned: cleanForSubmit(formData.coursesDesigned),
         valueAdded: cleanForSubmit(formData.valueAdded),
-        resultAnalysis: isCurrentUserAided ? [] : cleanForSubmit(formData.resultAnalysis),
+        resultAnalysis: cleanForSubmit(formData.resultAnalysis),
         innovativeMethods: cleanForSubmit(formData.innovativeMethods),
         studioPedagogy: cleanForSubmit(formData.studioPedagogy),
         educationalTours: cleanForSubmit(formData.educationalTours),
@@ -11236,59 +11232,55 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
           columns={studentFeedbackColumns}
         />
 
-        {!isCurrentUserAided && (
-          <>
-            <DynamicArraySection
-              title="1.10 Result Analysis — Student Pass % (End-Sem Results)"
-              subtitle={isArch ? "(Calculation Rubric: Average Pass % ≥90% = 3 marks | 70-89% = 2 marks | 60-69% = 1 mark | Max 3 marks)" : "(Calculation Rubric: Average Pass % ≥90% = 5 marks | 80-89% = 4 marks | 70-79% = 3 marks | 60-69% = 2 marks | <60% = 1 mark | Max 5 marks)"}
-              subScore={scores.sub1_10 || 0}
-              maxScore={isArch ? 3 : 5}
-              rows={currentSectionData.resultAnalysis || []}
-              rowErrors={sectionValidation.rowErrors.resultAnalysis}
-              canAdd={canAddResultAnalysis(currentSectionData.resultAnalysis || [])}
-              disabled={!isEditable}
-              onAdd={() =>
-                addArrayRow('resultAnalysis', {
-                  courseCode: '',
-                  section: '',
-                  courseName: '',
-                  passPercentage: '',
-                  evidenceLink: '',
-                })
-              }
-              onChange={(rowId, field, value) =>
-                updateArrayRow('resultAnalysis', rowId, field, value)
-              }
-              onRemove={(rowId) => removeArrayRow('resultAnalysis', rowId)}
-              columns={resultAnalysisColumns}
-            />
+        <DynamicArraySection
+          title="1.10 Result Analysis — Student Pass % (End-Sem Results)"
+          subtitle={isArch ? "(Calculation Rubric: Average Pass % ≥90% = 3 marks | 70-89% = 2 marks | 60-69% = 1 mark | Max 3 marks)" : "(Calculation Rubric: Average Pass % ≥90% = 5 marks | 80-89% = 4 marks | 70-79% = 3 marks | 60-69% = 2 marks | <60% = 1 mark | Max 5 marks)"}
+          subScore={scores.sub1_10 || 0}
+          maxScore={isArch ? 3 : 5}
+          rows={currentSectionData.resultAnalysis || []}
+          rowErrors={sectionValidation.rowErrors.resultAnalysis}
+          canAdd={canAddResultAnalysis(currentSectionData.resultAnalysis || [])}
+          disabled={!isEditable}
+          onAdd={() =>
+            addArrayRow('resultAnalysis', {
+              courseCode: '',
+              section: '',
+              courseName: '',
+              passPercentage: '',
+              evidenceLink: '',
+            })
+          }
+          onChange={(rowId, field, value) =>
+            updateArrayRow('resultAnalysis', rowId, field, value)
+          }
+          onRemove={(rowId) => removeArrayRow('resultAnalysis', rowId)}
+          columns={resultAnalysisColumns}
+        />
 
-            <DynamicArraySection
-              title="1.11 Course Outcome (CO) Attainment — Direct OBE Assessment"
-              subtitle={isArch ? "(Calculation Rubric: Average Attainment ≥70% = 3 marks | 60-69% = 2 marks | 50-59% = 1 mark | Max 3 marks)" : "(Calculation Rubric: Average Attainment ≥70% = 4 marks | 60-69% = 3 marks | 50-59% = 2 marks | Max 4 marks)"}
-              subScore={scores.sub1_11 || 0}
-              maxScore={isArch ? 3 : 4}
-              rows={currentSectionData.coAttainment || []}
-              rowErrors={sectionValidation.rowErrors.coAttainment}
-              canAdd={canAddCoAttainment(currentSectionData.coAttainment || [])}
-              disabled={!isEditable}
-              onAdd={() =>
-                addArrayRow('coAttainment', {
-                  courseCode: '',
-                  section: '',
-                  courseName: '',
-                  attainmentPct: '',
-                  evidenceLink: '',
-                })
-              }
-              onChange={(rowId, field, value) =>
-                updateArrayRow('coAttainment', rowId, field, value)
-              }
-              onRemove={(rowId) => removeArrayRow('coAttainment', rowId)}
-              columns={coAttainmentColumns}
-            />
-          </>
-        )}
+        <DynamicArraySection
+          title="1.11 Course Outcome (CO) Attainment — Direct OBE Assessment"
+          subtitle={isArch ? "(Calculation Rubric: Average Attainment ≥70% = 3 marks | 60-69% = 2 marks | 50-59% = 1 mark | Max 3 marks)" : "(Calculation Rubric: Average Attainment ≥70% = 4 marks | 60-69% = 3 marks | 50-59% = 2 marks | Max 4 marks)"}
+          subScore={scores.sub1_11 || 0}
+          maxScore={isArch ? 3 : 4}
+          rows={currentSectionData.coAttainment || []}
+          rowErrors={sectionValidation.rowErrors.coAttainment}
+          canAdd={canAddCoAttainment(currentSectionData.coAttainment || [])}
+          disabled={!isEditable}
+          onAdd={() =>
+            addArrayRow('coAttainment', {
+              courseCode: '',
+              section: '',
+              courseName: '',
+              attainmentPct: '',
+              evidenceLink: '',
+            })
+          }
+          onChange={(rowId, field, value) =>
+            updateArrayRow('coAttainment', rowId, field, value)
+          }
+          onRemove={(rowId) => removeArrayRow('coAttainment', rowId)}
+          columns={coAttainmentColumns}
+        />
 
 
             </div>
@@ -12263,7 +12255,7 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
           {/* Active Section Scoreboard / Section Outline Block */}
           {(() => {
             const currentSec = activeSection || 'I';
-            const currentCfg = getScoreboardSectionConfig(currentSec, isArch, scores, isCurrentUserAided);
+            const currentCfg = getScoreboardSectionConfig(currentSec, isArch, scores);
 
             return (
               <div className="pt-2 pb-1 xl:flex xl:flex-col xl:flex-1 xl:min-h-0">
