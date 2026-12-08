@@ -1,7 +1,7 @@
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { computeEffectiveScores, SUBSECTION_MAX_MARKS, SUBSECTION_MAX_MARKS_ARCH } from './scoringEngine.js';
-import { isAidedFacultyRecord } from './aidedFaculty.js';
+import { isNonMarkableAppraisal } from './aidedFaculty.js';
 
 const formatExternalLink = (url) => {
   if (!url || typeof url !== 'string') return '';
@@ -44,7 +44,7 @@ export const exportAppraisalToPDF = ({
   const hodScores = record.hodSubsectionScores || {};
   const targetDept = user?.department || record?.department || sectionData?.department || '';
   const isArch = (targetDept || '').toUpperCase() === 'ARCH';
-  const isAidedDoc = Boolean(isAided || isAidedFacultyRecord(record) || isAidedFacultyRecord(user));
+  const isAidedDoc = Boolean(isAided || isNonMarkableAppraisal(record, user));
   const effectiveScoreObj = computeEffectiveScores(sectionData, hodScores, targetDept);
 
   const submissionDate = record.submittedAt || record.createdAt
@@ -958,7 +958,7 @@ export const exportIqacRosterPDF = ({
     (r.department || 'CSE').toUpperCase(),
     r.timeline || timeline,
     r.submittedAt || r.createdAt ? new Date(r.submittedAt || r.createdAt).toLocaleDateString('en-GB') : '—',
-    isAidedFacultyRecord(r) ? 'Aided (Non-Marking)' : `${r.convertedScore || 0} / 200`,
+    isNonMarkableAppraisal(r) ? 'Aided (Non-Marking)' : `${r.convertedScore || 0} / 200`,
     ((r.iqacStatus || '').toUpperCase().includes('IQAC') || (r.appraisalStatus || '').toUpperCase().includes('IQAC')) ? 'IQAC Verified' : (r.appraisalStatus || 'Pending')
   ]);
 

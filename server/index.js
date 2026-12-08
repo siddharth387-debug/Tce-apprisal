@@ -11,7 +11,14 @@ import { fileURLToPath } from 'url';
 import XLSX from 'xlsx';
 import ExcelJS from 'exceljs';
 import { computeEffectiveScores, calculateInclusiveDays } from '../src/scoringEngine.js';
-import { isAidedFacultyRecord } from '../src/aidedFaculty.js';
+import {
+  isAidedFacultyRecord,
+  isAidedFacultyEmail,
+  isOfficialRoleAccountEmail,
+  normalizeEmailForAidedCheck,
+  isDraftAppraisal,
+  isNonMarkableAppraisal,
+} from '../src/aidedFaculty.js';
 import { scheduleDailyAutoBackup, runDatabaseBackup } from './autoBackup.js';
 import { sendRejectionEmail } from './mailer.js';
 
@@ -508,6 +515,7 @@ const AppraisalSchema = new mongoose.Schema({
   isDeanSubmission: { type: Boolean, default: false },
   isRegistrarSubmission: { type: Boolean, default: false },
   isAidedSubmission: { type: Boolean, default: false },
+  nonMarkable: { type: Boolean },
   unlockedReleaseTag: { type: String, default: '' },
   section1Data: {
     coursesHandled: { type: Array, default: [] },
@@ -1922,6 +1930,40 @@ app.post('/api/appraisals', authenticateToken, async (req, res) => {
       alternateEmails: uniqueCandidateEmails
     });
 
+    // Freeze `nonMarkable` ONCE at the moment of final submission; never overwrite once set,
+    // and never persist `nonMarkable` onto unsubmitted Draft documents.
+    const hasExistingNonMarkable = typeof existingDoc?.nonMarkable === 'boolean';
+    const wasPreviouslySubmittedRecord = Boolean(
+      existingDoc &&
+      existingStatus !== 'DRAFT' &&
+      existingStatus !== 'NOT SUBMITTED' &&
+      (
+        existingDoc.isSubmitted === true ||
+        Boolean(existingDoc.submittedAt) ||
+        [
+          'PENDING',
+          'SUBMITTED',
+          'PENDING REVIEW',
+          'APPROVED',
+          'HOD APPROVED',
+          'IQAC APPROVED',
+          'RATIFIED',
+          'ENDORSED',
+          'PRINCIPAL APPROVED',
+          'NOT APPROVED',
+          'FIX NEEDED',
+          'REJECTED'
+        ].includes(existingStatus)
+      )
+    );
+    const isFinalSubmissionNow = !isIncomingDraft && !wasPreviouslySubmittedRecord;
+    let nonMarkableToPersist;
+    if (hasExistingNonMarkable) {
+      nonMarkableToPersist = existingDoc.nonMarkable;
+    } else if (isFinalSubmissionNow) {
+      nonMarkableToPersist = Boolean(submitterIsAided);
+    }
+
     const mergedSection1Data = hasMeaningfulSectionData(section1Data) ? section1Data : (existingDoc?.section1Data || section1Data || {});
     const mergedSection2Data = hasMeaningfulSectionData(section2Data) ? section2Data : (existingDoc?.section2Data || section2Data || {});
     const mergedSection3Data = hasMeaningfulSectionData(section3Data) ? section3Data : (existingDoc?.section3Data || section3Data || {});
@@ -1962,7 +2004,10 @@ app.post('/api/appraisals', authenticateToken, async (req, res) => {
       isHodSubmission: submitterIsHod,
       isDeanSubmission: submitterIsDean,
       isRegistrarSubmission: submitterIsRegistrar,
-      isAidedSubmission: submitterIsAided,
+      isAidedSubmission: typeof nonMarkableToPersist === 'boolean'
+        ? nonMarkableToPersist
+        : (wasPreviouslySubmittedRecord ? false : submitterIsAided),
+      ...(typeof nonMarkableToPersist === 'boolean' ? { nonMarkable: nonMarkableToPersist } : {}),
       isSubmitted: Boolean(req.body?.isSubmitted || (existingDoc?.isSubmitted && existingStatus !== 'DRAFT')),
       submittedAt: req.body?.isSubmitted
         ? (existingDoc?.submittedAt || new Date())
@@ -2063,7 +2108,16 @@ app.get('/api/appraisals/:id/export', authenticateToken, async (req, res) => {
 
     const isPrincipalOrAdmin = userRole === 'Principal' || userRole === 'Admin';
     const isHod = userRole === 'HOD';
-    const isAidedExport = Boolean(appraisal.isAidedSubmission) || isAidedFacultyRecord(appraisal);
+    let draftOwnerRecord = null;
+    if (typeof appraisal.nonMarkable !== 'boolean' && isDraftAppraisal(appraisal)) {
+      const exportEmail = String(appraisal.email || appraisal.facultyEmail || '').toLowerCase().trim();
+      if (exportEmail) {
+        draftOwnerRecord = await FacultyMember.findOne({
+          $or: [{ email: exportEmail }, { personalEmail: exportEmail }, { alternateEmails: exportEmail }]
+        }).select('email personalEmail alternateEmails isAided').lean();
+      }
+    }
+    const isAidedExport = isNonMarkableAppraisal(appraisal, draftOwnerRecord);
 
     // ─────────────────────────────────────────────────────────────────────────
     // TAB 1: SUMMARY REPORT (Printable & Role-Adapted Layout)
@@ -2514,6 +2568,13 @@ app.get(['/api/appraisals', '/appraisals'], async (req, res) => {
 
     const rawRecords = await Appraisal.find(queryFilter).sort({ updatedAt: -1, createdAt: -1 }).lean();
     const hodEmailSet = await getHodEmailSet();
+    const aidedFacultyDocs = await FacultyMember.find({ isAided: true }).select('email personalEmail alternateEmails').lean();
+    const aidedDbEmailSet = new Set();
+    aidedFacultyDocs.forEach((f) => {
+      [f.email, f.personalEmail, ...(Array.isArray(f.alternateEmails) ? f.alternateEmails : [])]
+        .filter(Boolean)
+        .forEach((em) => aidedDbEmailSet.add(normalizeEmailForAidedCheck(em)));
+    });
     const isCallerOnlyHod = isExplicitHodRequest || (isElevated && !(
       requestEmail === 'siddharthk@student.tce.edu' ||
       requestEmail === 'registrar@tce.edu' ||
@@ -2536,7 +2597,19 @@ app.get(['/api/appraisals', '/appraisals'], async (req, res) => {
       const recordIsHodSubmission = !recordIsRegistrarSubmission && !recordIsDeanSubmission && (
         Boolean(doc.isHodSubmission) || isHodEmailInSet(emailKey, hodEmailSet) || isHodDesignation(doc.designation)
       );
-      const recordIsAidedSubmission = Boolean(doc.isAidedSubmission) || isAidedFacultyRecord(doc);
+      const docIsDraft = isDraftAppraisal(doc);
+      const isDraftOwnerAided = docIsDraft && !isOfficialRoleAccountEmail(emailKey) && (
+        Boolean(doc.isAided) ||
+        [doc.email, doc.facultyEmail, doc.personalEmail, ...(Array.isArray(doc.alternateEmails) ? doc.alternateEmails : [])]
+          .filter(Boolean)
+          .some((em) => {
+            const norm = normalizeEmailForAidedCheck(em);
+            return aidedDbEmailSet.has(norm) || isAidedFacultyEmail(norm);
+          })
+      );
+      const recordIsAidedSubmission = typeof doc.nonMarkable === 'boolean'
+        ? doc.nonMarkable
+        : (docIsDraft ? isDraftOwnerAided : false);
       doc.isRegistrarSubmission = recordIsRegistrarSubmission;
       doc.isDeanSubmission = recordIsDeanSubmission;
       doc.isHodSubmission = recordIsHodSubmission;

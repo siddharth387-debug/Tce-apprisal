@@ -1,6 +1,6 @@
 import React from 'react';
 import { computeEffectiveScores, SUBSECTION_MAX_MARKS, SUBSECTION_MAX_MARKS_ARCH } from './scoringEngine.js';
-import { isAidedFacultyRecord } from './aidedFaculty.js';
+import { isNonMarkableAppraisal } from './aidedFaculty.js';
 
 const KNOWN_HOD_PERSONAL_EMAILS = new Set([
   'spmcse@tce.edu',
@@ -85,7 +85,7 @@ export default function AppraisalPrintDocument({
   const hodScores = record.hodSubsectionScores || {};
   const targetDept = user?.department || record?.department || sectionData?.department || '';
   const isArch = (targetDept || '').toUpperCase() === 'ARCH';
-  const isAidedDoc = Boolean(isAided || isAidedFacultyRecord(record) || isAidedFacultyRecord(user));
+  const isAidedDoc = Boolean(isAided || isNonMarkableAppraisal(record, user));
   
   // Calculate effective scores (automated + HoD manual overrides)
   const effectiveScoreObj = computeEffectiveScores(sectionData, hodScores, targetDept);

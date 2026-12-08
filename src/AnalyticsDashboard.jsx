@@ -3,7 +3,7 @@ import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, Legend, ResponsiveContainer
 } from 'recharts';
 import { computeEffectiveScores } from './scoringEngine.js';
-import { isAidedFacultyRecord } from './aidedFaculty.js';
+import { isNonMarkableAppraisal } from './aidedFaculty.js';
 
 const formatScoreVal = (val) => {
   const num = Number(val) || 0;
@@ -28,7 +28,7 @@ export default function AnalyticsDashboard({ data, computeScores }) {
 
     data.forEach(row => {
       const dept = (row.department || row.dept || row.sectionData?.department || 'CSE').toUpperCase().trim();
-      const isAided = Boolean(row.isAidedSubmission) || isAidedFacultyRecord(row);
+      const isAided = isNonMarkableAppraisal(row);
 
       if (!deptMap[dept]) {
         deptMap[dept] = { totalCount: 0, markedCount: 0, sum: 0, topFaculty: 'N/A', topScore: -1, deptName: dept };
