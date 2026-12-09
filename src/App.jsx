@@ -4935,6 +4935,7 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
   useEffect(() => {
     setSelectedTimeline('2025-2026');
     setAidedOnlyFilter(false);
+    setIqacStatusWorkflowFilter('ALL');
   }, [effectiveRole]);
   const [activeReviewTab, setActiveReviewTab] = useState('inbox');
 
@@ -8399,7 +8400,7 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
 
   const renderOverview = () => {
     // Tally counts across all workflow concepts for the active department/timeline scope
-    const statusCounts = { ALL: 0, DRAFT: 0, PENDING: 0, APPROVED: 0, IQAC_APPROVED: 0, RATIFIED: 0 };
+    const statusCounts = { ALL: 0, SUBMITTED: 0, DRAFT: 0, PENDING: 0, APPROVED: 0, IQAC_APPROVED: 0, RATIFIED: 0 };
     
     // Two-level classification helpers for IQAC & Principal
     const isDraftRecord = (r) => String(r.appraisalStatus || '').toUpperCase().trim() === 'DRAFT' || Boolean(r.isDraft);
@@ -8562,10 +8563,13 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
         const prStatus = (row.principalApprovalStatus || '').toUpperCase().trim();
         if (apStatus === 'DRAFT') {
           statusCounts.DRAFT++;
-        } else if (apStatus === 'APPROVED' || apStatus.includes('IQAC') || apStatus === 'RATIFIED' || prStatus === 'RATIFIED') {
-          statusCounts.APPROVED++;
         } else {
-          statusCounts.PENDING++;
+          statusCounts.SUBMITTED++;
+          if (apStatus === 'APPROVED' || apStatus.includes('IQAC') || apStatus === 'RATIFIED' || prStatus === 'RATIFIED') {
+            statusCounts.APPROVED++;
+          } else {
+            statusCounts.PENDING++;
+          }
         }
 
         if (isIqacApprovedRecord(row)) statusCounts.IQAC_APPROVED++;
@@ -8574,7 +8578,7 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
       statusCounts.ALL = baseNonIqacRows.length;
     }
 
-    let displayInboxRows = (!isIQAC && !isPrincipal && aidedOnlyFilter)
+    let displayInboxRows = (aidedOnlyFilter && !((isIQAC || isPrincipal) && leadershipTopBox === 'AIDED_SUBMISSIONS'))
       ? selectedInboxRows.filter(isAidedRow)
       : selectedInboxRows;
 
@@ -8639,6 +8643,7 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
           const apStatus = (row.appraisalStatus || 'Pending').toUpperCase().trim();
           const prStatus = (row.principalApprovalStatus || '').toUpperCase().trim();
           if (effectiveStatusFilter === 'DRAFT') return apStatus === 'DRAFT';
+          if (effectiveStatusFilter === 'SUBMITTED') return apStatus !== 'DRAFT';
           if (effectiveStatusFilter === 'PENDING') return apStatus === 'PENDING' || apStatus === 'PENDING REVIEW' || ['NOT APPROVED', 'FIX NEEDED', 'REJECTED'].includes(apStatus) || !apStatus;
           if (effectiveStatusFilter === 'APPROVED') return apStatus === 'APPROVED' || apStatus.includes('IQAC') || apStatus === 'RATIFIED' || prStatus === 'RATIFIED';
           if (effectiveStatusFilter === 'IQAC_APPROVED') return isIqacApprovedRecord(row);
@@ -8646,11 +8651,19 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
           return true;
         });
       }
+      if ((isRegistrar || isMasterUser) && !isHod && iqacStatusWorkflowFilter !== 'ALL') {
+        displayInboxRows = displayInboxRows.filter((row) => {
+          if (isDraftRecord(row)) return false;
+          if (iqacStatusWorkflowFilter === 'APPROVED') return isHodApprovedOrLater(row);
+          if (iqacStatusWorkflowFilter === 'PENDING') return !isHodApprovedOrLater(row);
+          return true;
+        });
+      }
     }
 
     // Score Filter for HoD, IQAC & Principal (bypassed when Aided-only filter or Aided sector is active)
     if (isIQAC || isPrincipal) {
-      if (leadershipTopBox !== 'AIDED_SUBMISSIONS') {
+      if (leadershipTopBox !== 'AIDED_SUBMISSIONS' && !aidedOnlyFilter) {
         const rawFrom = iqacScoreFrom === '' ? 0 : Number(iqacScoreFrom);
         const rawTo = iqacScoreTo === '' ? 200 : Number(iqacScoreTo);
         const safeFrom = isNaN(rawFrom) ? 0 : Math.max(0, Math.min(200, rawFrom));
@@ -9515,6 +9528,7 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
                         ]
                       : [
                           { key: 'ALL', label: 'All Records', count: statusCounts.ALL, color: 'bg-slate-800 text-white' },
+                          { key: 'SUBMITTED', label: '📨 Submitted', count: statusCounts.SUBMITTED, color: 'bg-teal-700 text-white' },
                           { key: 'DRAFT', label: '📝 Draft', count: statusCounts.DRAFT, color: 'bg-slate-600 text-white' },
                           { key: 'PENDING', label: '⏳ Pending Review', count: statusCounts.PENDING, color: 'bg-amber-600 text-white' },
                           { key: 'APPROVED', label: '✔ Approved by HoD', count: statusCounts.APPROVED, color: 'bg-green-600 text-white' },
@@ -9589,6 +9603,29 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
                     const rightPct = 100 - (effectiveMax / 200) * 100;
 
                     return (
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => setAidedOnlyFilter((prev) => !prev)}
+                          className={`px-2.5 py-1 text-xs font-bold rounded-md border transition cursor-pointer flex items-center gap-1.5 ${
+                            aidedOnlyFilter
+                              ? 'bg-teal-700 text-white border-teal-800 shadow-sm'
+                              : 'bg-white text-teal-900 border-teal-300 hover:bg-teal-50'
+                          }`}
+                          title="Filter Grant-in-Aid (Aided) Faculty Appraisals Only"
+                        >
+                          <span>🏛️ Aided</span>
+                          <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
+                            aidedOnlyFilter ? 'bg-white/20 text-white' : 'bg-teal-100 text-teal-800'
+                          }`}>
+                            {aidedInboxCount}
+                          </span>
+                        </button>
+                        {aidedOnlyFilter ? (
+                          <span className="px-2.5 py-1 rounded-md bg-teal-50 border border-teal-200 text-teal-900 text-[11px] font-bold">
+                            Non-Marking Mode
+                          </span>
+                        ) : (
                       <div className="flex flex-wrap items-center gap-2 shrink-0 bg-white px-2.5 py-1 rounded-md border border-slate-200 shadow-2xs">
                         <span className="text-xs font-semibold text-slate-700 select-none whitespace-nowrap">Score Range:</span>
                         <input
@@ -9714,6 +9751,8 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
                           >
                             Reset
                           </button>
+                        )}
+                      </div>
                         )}
                       </div>
                     );
@@ -9989,15 +10028,54 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
                         </td>
                         <td className="py-2.5 px-3">
                           {(() => {
-                            if (isIQAC || isPrincipal) {
-                              if (activeStatus === 'DRAFT') {
+                            const statusBadge = (() => {
+                              if (isIQAC || isPrincipal) {
+                                if (activeStatus === 'DRAFT') {
+                                  return (
+                                    <span className="px-2.5 py-1 rounded-full text-[10px] font-black uppercase bg-slate-100 text-slate-700 border border-slate-300 shadow-sm flex items-center gap-1 w-fit">
+                                      <span>📝</span> Draft
+                                    </span>
+                                  );
+                                }
+                                if (isRegistrarSubmissionRow(row)) {
+                                  const prDone = isRegistrarPrincipalApproved(row);
+                                  if (prDone) {
+                                    return (
+                                      <span className="px-2.5 py-1 rounded-full text-[10px] font-black uppercase bg-emerald-100 text-emerald-800 border border-emerald-300 shadow-sm flex items-center gap-1 w-fit">
+                                        <span>✔</span> Approved by Principal
+                                      </span>
+                                    );
+                                  }
+                                  return (
+                                    <span className="px-2.5 py-1 rounded-full text-[10px] font-black uppercase bg-amber-50 text-amber-800 border border-amber-300 shadow-sm animate-pulse flex items-center gap-1 w-fit">
+                                      <span>⏳</span> Pending Principal Review
+                                    </span>
+                                  );
+                                }
+                                if (!isHodApprovedOrLater(row) && !isHodSubmissionRow(row) && !isDeanSubmissionRow(row) && !isRegistrarSubmissionRow(row)) {
+                                  return (
+                                    <span className="px-2.5 py-1 rounded-full text-[10px] font-black uppercase bg-amber-50 text-amber-800 border border-amber-300 shadow-sm flex items-center gap-1 w-fit">
+                                      <span>⏳</span> Pending HoD Review
+                                    </span>
+                                  );
+                                }
+                                if (isIqacApprovedRecord(row)) {
+                                  return (
+                                    <span className="px-2.5 py-1 rounded-full text-[10px] font-black uppercase bg-emerald-100 text-emerald-800 border border-emerald-300 shadow-sm flex items-center gap-1 w-fit">
+                                      <span>✔</span> Approved
+                                    </span>
+                                  );
+                                }
                                 return (
-                                  <span className="px-2.5 py-1 rounded-full text-[10px] font-black uppercase bg-slate-100 text-slate-700 border border-slate-300 shadow-sm flex items-center gap-1 w-fit">
-                                    <span>📝</span> Draft
+                                  <span className="px-2.5 py-1 rounded-full text-[10px] font-black uppercase bg-amber-50 text-amber-800 border border-amber-300 shadow-sm animate-pulse flex items-center gap-1 w-fit">
+                                    <span>⏳</span> Pending Review
                                   </span>
                                 );
                               }
-                              if (isRegistrarSubmissionRow(row)) {
+
+                              const isRatified = activeStatus === 'RATIFIED' || (row.principalApprovalStatus || '').toUpperCase() === 'RATIFIED';
+
+                              if (isRegistrarSubmissionRecord(row) && activeStatus !== 'DRAFT' && !isRatified) {
                                 const prDone = isRegistrarPrincipalApproved(row);
                                 if (prDone) {
                                   return (
@@ -10012,88 +10090,66 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
                                   </span>
                                 );
                               }
-                              if (!isHodApprovedOrLater(row) && !isHodSubmissionRow(row) && !isDeanSubmissionRow(row) && !isRegistrarSubmissionRow(row)) {
-                                return (
-                                  <span className="px-2.5 py-1 rounded-full text-[10px] font-black uppercase bg-amber-50 text-amber-800 border border-amber-300 shadow-sm flex items-center gap-1 w-fit">
-                                    <span>⏳</span> Pending HoD Review
-                                  </span>
-                                );
-                              }
-                              if (isIqacApprovedRecord(row)) {
-                                return (
-                                  <span className="px-2.5 py-1 rounded-full text-[10px] font-black uppercase bg-emerald-100 text-emerald-800 border border-emerald-300 shadow-sm flex items-center gap-1 w-fit">
-                                    <span>✔</span> Approved
-                                  </span>
-                                );
-                              } else {
-                                return (
-                                  <span className="px-2.5 py-1 rounded-full text-[10px] font-black uppercase bg-amber-50 text-amber-800 border border-amber-300 shadow-sm animate-pulse flex items-center gap-1 w-fit">
-                                    <span>⏳</span> Pending Review
-                                  </span>
-                                );
-                              }
-                            }
 
-                            const isRatified = activeStatus === 'RATIFIED' || (row.principalApprovalStatus || '').toUpperCase() === 'RATIFIED';
-
-                            if (isRegistrarSubmissionRecord(row) && activeStatus !== 'DRAFT' && !isRatified) {
-                              const prDone = isRegistrarPrincipalApproved(row);
-                              if (prDone) {
+                              if (isRatified && isIqacApproved) {
                                 return (
-                                  <span className="px-2.5 py-1 rounded-full text-[10px] font-black uppercase bg-emerald-100 text-emerald-800 border border-emerald-300 shadow-sm flex items-center gap-1 w-fit">
-                                    <span>✔</span> Approved by Principal
-                                  </span>
+                                  <div className="flex flex-col gap-1 items-start">
+                                    <span className="px-2.5 py-0.5 rounded-full text-[9.5px] font-black uppercase bg-emerald-100 text-emerald-800 border border-emerald-300 shadow-sm flex items-center gap-1 w-fit">
+                                      <span>🔒</span> Ratified
+                                    </span>
+                                    <span className="px-2.5 py-0.5 rounded-full text-[9px] font-bold uppercase bg-blue-100 text-blue-900 border border-blue-300 shadow-sm flex items-center gap-1 w-fit">
+                                      <span>📊</span> Approved by Principal / IQAC
+                                    </span>
+                                  </div>
                                 );
-                              }
-                              return (
-                                <span className="px-2.5 py-1 rounded-full text-[10px] font-black uppercase bg-amber-50 text-amber-800 border border-amber-300 shadow-sm animate-pulse flex items-center gap-1 w-fit">
-                                  <span>⏳</span> Pending Principal Review
-                                </span>
-                              );
-                            }
-
-                            if (isRatified && isIqacApproved) {
-                              return (
-                                <div className="flex flex-col gap-1 items-start">
-                                  <span className="px-2.5 py-0.5 rounded-full text-[9.5px] font-black uppercase bg-emerald-100 text-emerald-800 border border-emerald-300 shadow-sm flex items-center gap-1 w-fit">
-                                    <span>🔒</span> Ratified
-                                  </span>
-                                  <span className="px-2.5 py-0.5 rounded-full text-[9px] font-bold uppercase bg-blue-100 text-blue-900 border border-blue-300 shadow-sm flex items-center gap-1 w-fit">
+                              } else if (isIqacApproved) {
+                                return (
+                                  <span className="px-2.5 py-1 rounded-full text-[10px] font-black uppercase bg-blue-100 text-blue-900 border border-blue-300 shadow-sm flex items-center gap-1 w-fit">
                                     <span>📊</span> Approved by Principal / IQAC
                                   </span>
-                                </div>
-                              );
-                            } else if (isIqacApproved) {
-                              return (
-                                <span className="px-2.5 py-1 rounded-full text-[10px] font-black uppercase bg-blue-100 text-blue-900 border border-blue-300 shadow-sm flex items-center gap-1 w-fit">
-                                  <span>📊</span> Approved by Principal / IQAC
-                                </span>
-                              );
-                            } else if (isRatified) {
-                              return (
-                                <span className="px-2.5 py-1 rounded-full text-[10px] font-black uppercase bg-emerald-100 text-emerald-800 border border-emerald-300 shadow-sm flex items-center gap-1 w-fit">
-                                  <span>🔒</span> Ratified
-                                </span>
-                              );
-                            } else if (activeStatus === 'APPROVED') {
-                              return (
-                                <span className="px-2.5 py-1 rounded-full text-[10px] font-black uppercase bg-green-50 text-green-700 border border-green-200 shadow-sm flex items-center gap-1 w-fit">
-                                  <span>✔</span> {isHod ? 'Approved' : 'Approved by HoD'}
-                                </span>
-                              );
-                            } else if (activeStatus === 'DRAFT') {
-                              return (
-                                <span className="px-2.5 py-1 rounded-full text-[10px] font-black uppercase bg-slate-100 text-slate-700 border border-slate-300 shadow-sm flex items-center gap-1 w-fit">
-                                  <span>📝</span> Draft
-                                </span>
-                              );
-                            } else {
+                                );
+                              } else if (isRatified) {
+                                return (
+                                  <span className="px-2.5 py-1 rounded-full text-[10px] font-black uppercase bg-emerald-100 text-emerald-800 border border-emerald-300 shadow-sm flex items-center gap-1 w-fit">
+                                    <span>🔒</span> Ratified
+                                  </span>
+                                );
+                              } else if (activeStatus === 'APPROVED') {
+                                return (
+                                  <span className="px-2.5 py-1 rounded-full text-[10px] font-black uppercase bg-green-50 text-green-700 border border-green-200 shadow-sm flex items-center gap-1 w-fit">
+                                    <span>✔</span> {isHod ? 'Approved' : 'Approved by HoD'}
+                                  </span>
+                                );
+                              } else if (activeStatus === 'DRAFT') {
+                                return (
+                                  <span className="px-2.5 py-1 rounded-full text-[10px] font-black uppercase bg-slate-100 text-slate-700 border border-slate-300 shadow-sm flex items-center gap-1 w-fit">
+                                    <span>📝</span> Draft
+                                  </span>
+                                );
+                              }
                               return (
                                 <span className="px-2.5 py-1 rounded-full text-[10px] font-black uppercase bg-amber-50 text-amber-800 border border-amber-300 shadow-sm animate-pulse flex items-center gap-1 w-fit">
                                   <span>⏳</span> {(isHodSubmissionRecord(row) || isDeanSubmissionRecord(row)) ? 'Pending IQAC Review' : (isRegistrarSubmissionRecord(row) ? 'Pending Principal Review' : (isHod ? 'Pending Review' : 'Pending HoD Review'))}
                                 </span>
                               );
+                            })();
+
+                            if (isAidedRow(row) && activeStatus !== 'DRAFT' && (isIQAC || isPrincipal || isRegistrar)) {
+                              return (
+                                <div className="flex flex-col gap-1 items-start">
+                                  <div className="flex flex-wrap items-center gap-1">
+                                    <span className="px-2 py-0.5 rounded-full text-[9.5px] font-black uppercase bg-teal-100 text-teal-900 border border-teal-300 shadow-xs inline-flex items-center gap-1 w-fit">
+                                      <span>📨</span> Submitted
+                                    </span>
+                                    <span className="px-2 py-0.5 rounded-full text-[9.5px] font-black uppercase bg-teal-50 text-teal-800 border border-teal-300 shadow-xs inline-flex items-center gap-1 w-fit">
+                                      <span>🏛️</span> Aided
+                                    </span>
+                                  </div>
+                                  {statusBadge}
+                                </div>
+                              );
                             }
+                            return statusBadge;
                           })()}
                         </td>
                         <td className="py-2.5 px-3 text-right">
