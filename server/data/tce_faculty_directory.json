@@ -6224,11 +6224,12 @@
     "staffId": "GOVARDHANANS07",
     "name": "Dr. M. S. Govardhanan",
     "designation": "Assistant Professor",
-    "email": "govardhanans07@gmail.com",
-    "personalEmail": "govardhanans07@gmail.com",
-    "hodEmail": "",
+    "email": "govardhanans@tce.edu",
+    "personalEmail": "govardhanans@tce.edu",
+    "hodEmail": "hodmech@tce.edu",
     "alternateEmails": [
-      "govardhanans07@gmail.com"
+      "govardhanans@tce.edu",
+      "msgmech@tce.edu"
     ],
     "department": "MECH",
     "departmentName": "Mechanical Engineering",

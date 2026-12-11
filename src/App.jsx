@@ -161,6 +161,7 @@ export function inferDepartmentFromEmail(email) {
   if (!clean) return '';
   if (clean === 'gkmech@tce.edu') return 'MECT';
   if (clean === 'dnjayakumar@tce.edu') return 'EEE';
+  if (clean === 'govardhanans@tce.edu' || clean === 'msgmech@tce.edu' || clean === 'govardhanans07@gmail.com') return 'MECH';
   if (/eee@tce\.edu$/i.test(clean)) return 'EEE';
   if (/ece@tce\.edu$/i.test(clean)) return 'ECE';
   if (/mech@tce\.edu$/i.test(clean)) return 'MECH';

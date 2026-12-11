@@ -1033,6 +1033,7 @@ export function inferDepartmentFromEmail(email) {
   if (!clean) return '';
   if (clean === 'gkmech@tce.edu') return 'MECT';
   if (clean === 'dnjayakumar@tce.edu') return 'EEE';
+  if (clean === 'govardhanans@tce.edu' || clean === 'msgmech@tce.edu' || clean === 'govardhanans07@gmail.com') return 'MECH';
   if (/eee@tce\.edu$/i.test(clean)) return 'EEE';
   if (/ece@tce\.edu$/i.test(clean)) return 'ECE';
   if (/mech@tce\.edu$/i.test(clean)) return 'MECH';
@@ -4524,6 +4525,43 @@ async function startServer() {
             departmentName: 'Electrical and Electronics Engineering',
             'section1Data.department': 'EEE',
             'section1Data.departmentName': 'Electrical and Electronics Engineering'
+          }
+        }
+      );
+      await FacultyMember.updateOne(
+        { $or: [{ staffId: 'GOVARDHANANS07' }, { email: 'msgmech@tce.edu' }, { email: 'govardhanans@tce.edu' }] },
+        {
+          $set: {
+            name: 'Dr. M. S. Govardhanan',
+            email: 'govardhanans@tce.edu',
+            personalEmail: 'govardhanans@tce.edu',
+            alternateEmails: ['govardhanans@tce.edu', 'msgmech@tce.edu'],
+            department: 'MECH',
+            departmentName: 'Mechanical Engineering',
+            hodEmail: 'hodmech@tce.edu',
+            role: 'Faculty',
+            isAided: true,
+            active: true
+          }
+        }
+      );
+      await Appraisal.updateMany(
+        {
+          $or: [
+            { email: 'govardhanans@tce.edu' },
+            { email: 'msgmech@tce.edu' },
+            { facultyEmail: 'govardhanans@tce.edu' },
+            { facultyEmail: 'msgmech@tce.edu' }
+          ]
+        },
+        {
+          $set: {
+            facultyName: 'Dr. M. S. Govardhanan',
+            department: 'MECH',
+            departmentName: 'Mechanical Engineering',
+            isAidedSubmission: true,
+            'section1Data.department': 'MECH',
+            'section1Data.departmentName': 'Mechanical Engineering'
           }
         }
       );
