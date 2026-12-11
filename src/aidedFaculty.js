@@ -132,6 +132,45 @@ export function isAidedFacultyRecord(recordOrUser) {
   return candidateEmails.some((em) => isAidedFacultyEmail(em));
 }
 
+/**
+ * Returns true when an appraisal object represents a Draft or unstarted record.
+ */
+export function isDraftAppraisal(record) {
+  if (!record || typeof record !== 'object') return true;
+  if (Boolean(record.isDraft) || Boolean(record.isDraftPresenceOnly)) return true;
+  const status = String(record.appraisalStatus || '').toUpperCase().trim();
+  if (status === 'DRAFT' || status === 'NOT SUBMITTED') return true;
+  if (!status) {
+    if (record.isSubmitted === true || Boolean(record.submittedAt)) return false;
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Per-appraisal markability check:
+ * - Once `nonMarkable` boolean is persisted on an appraisal, it is the sole authoritative truth.
+ * - Non-draft appraisals missing `nonMarkable` default to markable (false) to preserve pre-fix submissions.
+ * - Unsubmitted drafts / unstarted workspaces follow the faculty member's current aided status.
+ */
+export function isNonMarkableAppraisal(record, fallbackUser = null) {
+  if (record && typeof record === 'object' && typeof record.nonMarkable === 'boolean') {
+    return record.nonMarkable;
+  }
+
+  if (record && typeof record === 'object' && !isDraftAppraisal(record)) {
+    return false;
+  }
+
+  if (fallbackUser && isAidedFacultyRecord(fallbackUser)) {
+    return true;
+  }
+  if (record && typeof record === 'object') {
+    return isAidedFacultyRecord(record);
+  }
+  return false;
+}
+
 export const AIDED_SECTION_SUBTITLES = {
   I: 'Enter courses handled, course files, design, collaborations, mentoring, feedback, results & CO attainment details',
   II: 'Jan-Dec Calendar Year • Enter journal papers, citations, books, conferences, collaborations & PhD scholars',

@@ -24,6 +24,7 @@ import AppLinkInput, { parseLink } from './AppLinkInput.jsx';
 import { API_BASE_URL } from './apiBase.js';
 import {
   isAidedFacultyRecord,
+  isNonMarkableAppraisal,
   AIDED_SECTION_SUBTITLES,
   getAidedSubsectionDescription,
 } from './aidedFaculty.js';
@@ -1080,6 +1081,8 @@ function flattenAppraisalRecord(record) {
     department: record.department || rawSec.department || '',
     departmentName: record.departmentName || rawSec.departmentName || '',
     submittedAt: record.submittedAt,
+    ...(typeof record.nonMarkable === 'boolean' ? { nonMarkable: record.nonMarkable } : {}),
+    ...(record.isAidedSubmission !== undefined ? { isAidedSubmission: record.isAidedSubmission } : {}),
     appraisalStatus: effectiveAppraisalStatus,
     hodRemarks: record.hodRemarks || rawSec.hodRemarks || '',
     subsectionRemarks: record.subsectionRemarks || rawSec.subsectionRemarks || {},
@@ -3273,7 +3276,7 @@ function DetailedReviewView({ appraisal, onClose, hodControls, principalControls
   if (!appraisal) return null;
   const facultyName = appraisal.facultyName || appraisal.name || "Faculty Member";
   const facultyEmail = appraisal.facultyEmail || appraisal.email || "";
-  const isAidedRecord = isAidedFacultyRecord(appraisal);
+  const isAidedRecord = isNonMarkableAppraisal(appraisal);
   const isHodDraftViewOnly = Boolean(
     isHodView && String(appraisal?.appraisalStatus || '').toUpperCase().trim() === 'DRAFT'
   );
@@ -5190,7 +5193,7 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
   const isCurrentUserAided = useMemo(() => {
     if (isMasterUser) return masterAppraisalMode === 'AIDED';
     if (isReviewMode) return false;
-    return isAidedFacultyRecord(user) || isAidedFacultyRecord(activeTimelineRecord);
+    return isNonMarkableAppraisal(activeTimelineRecord, user);
   }, [isMasterUser, masterAppraisalMode, isReviewMode, user, activeTimelineRecord]);
 
   const isFacultySubmissionTemporarilyBlocked = false;
@@ -7059,7 +7062,7 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
         isHodSubmission: Boolean(isHodSubmissionRecord(record)),
         isDeanSubmission: Boolean(isDeanSubmissionRecord(record)),
         isRegistrarSubmission: Boolean(isRegistrarSubmissionRecord(record)),
-        isAidedSubmission: Boolean(record.isAidedSubmission) || isAidedFacultyRecord(record),
+        isAidedSubmission: isNonMarkableAppraisal(record),
         appraisalStatus: flattenedData.appraisalStatus || record.appraisalStatus || 'Pending',
         iqacStatus: flattenedData.iqacStatus || record.iqacStatus || 'Pending',
         iqacExcluded: Boolean(record.iqacExcluded),
@@ -7998,6 +8001,9 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
       localStorage.removeItem(`draft_${draftUserKey}_${selectedTimeline}`);
 
       const transaction = response.data?.data;
+      const resolvedSubmittedNonMarkable = typeof transaction?.nonMarkable === 'boolean'
+        ? transaction.nonMarkable
+        : isCurrentUserAided;
       const submittedSection = {
         ...formData,
         ...cleanedSection1Data,
@@ -8009,6 +8015,8 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
         ...cleanedSection7Data,
         ...cleanedSection8Data,
         ...cleanedSection9Data,
+        nonMarkable: resolvedSubmittedNonMarkable,
+        isAidedSubmission: resolvedSubmittedNonMarkable,
         submittedAt: transaction?.submittedAt || new Date().toISOString(),
         appraisalStatus: transaction?.appraisalStatus || 'Pending',
         hodRemarks: transaction?.hodRemarks || '',
@@ -8023,6 +8031,8 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
         facultyEmail: submissionEmail,
         department: transaction?.department || targetDeptToSubmit,
         appraisalStatus: 'Pending',
+        nonMarkable: resolvedSubmittedNonMarkable,
+        isAidedSubmission: resolvedSubmittedNonMarkable,
         hodRemarks: '',
         section1Data: cleanedSection1Data,
         section2Data: cleanedSection2Data,
@@ -8405,7 +8415,7 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
     
     // Two-level classification helpers for IQAC & Principal
     const isDraftRecord = (r) => String(r.appraisalStatus || '').toUpperCase().trim() === 'DRAFT' || Boolean(r.isDraft);
-    const isAidedRow = (r) => Boolean(r?.isAidedSubmission) || isAidedFacultyRecord(r);
+    const isAidedRow = (r) => isNonMarkableAppraisal(r);
     const isHodSubmissionRow = isHodSubmissionRecord;
     const isRegistrarSubmissionRow = isRegistrarSubmissionRecord;
     const isDeanSubmissionRow = isDeanSubmissionRecord;
@@ -10623,7 +10633,9 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
                 <tr className="border-b border-slate-200 text-[11px] uppercase tracking-wider text-slate-500">
                   <th className="py-2 px-2">Academic Year</th>
                   <th className="py-2 px-2">Submission Date</th>
-                  <th className="py-2 px-2">{isCurrentUserAided ? 'Report Category' : 'Converted Score'}</th>
+                  <th className="py-2 px-2">
+                    {(isMasterUser ? masterAppraisalMode === 'AIDED' : (mySubmissions.length > 0 && mySubmissions.every((r) => isNonMarkableAppraisal(r, user)))) ? 'Report Category' : 'Converted Score'}
+                  </th>
                   <th className="py-2 px-2">Status</th>
                   <th className="py-2 px-2">Remarks / Feedback</th>
                   <th className="py-2 px-2">Action</th>
@@ -10642,7 +10654,7 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
                     const localSubmissionDate = rawDate && !isNaN(new Date(rawDate).getTime())
                       ? new Date(rawDate).toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric' })
                       : '—';
-                    const isRowAided = isCurrentUserAided || isAidedFacultyRecord(row);
+                    const isRowAided = isMasterUser ? (masterAppraisalMode === 'AIDED') : isNonMarkableAppraisal(row, user);
                     const iqStHist = (row.iqacStatus || '').toUpperCase();
                     const apStHist = (row.appraisalStatus || '').toUpperCase();
                     const isIqacVerifiedHistory = isIqacApprovedRecord(row);
@@ -10883,7 +10895,7 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
                 leadershipTopBox === 'HOD_APPROVALS' ||
                 String(selectedAppraisal.appraisalStatus || '').toUpperCase().trim() === 'DRAFT' ||
                 Boolean(selectedAppraisal.isDraft) ||
-                (isAidedFacultyRecord(selectedAppraisal) &&
+                (isNonMarkableAppraisal(selectedAppraisal) &&
                   !isHodSubmissionRecord(selectedAppraisal) &&
                   !isDeanSubmissionRecord(selectedAppraisal) &&
                   !isRegistrarSubmissionRecord(selectedAppraisal) &&
@@ -13082,7 +13094,7 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
       scores={printRecordState?.scores || scores}
       record={printRecordState?.record || activeTimelineRecord || {}}
       bannerSrc={tceBanner}
-      isAided={printRecordState ? Boolean(printRecordState.isAided || isAidedFacultyRecord(printRecordState.record || printRecordState.user)) : isCurrentUserAided}
+      isAided={printRecordState ? Boolean(printRecordState.isAided || isNonMarkableAppraisal(printRecordState.record, printRecordState.user)) : isCurrentUserAided}
     />
 
     {/* Inactivity Session Timeout Warning Modal (Active at 13 mins of continuous idle time) */}

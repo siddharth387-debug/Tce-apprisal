@@ -1,7 +1,7 @@
 import ExcelJS from 'exceljs';
 import { saveAs } from 'file-saver';
 import { computeEffectiveScores, SUBSECTION_MAX_MARKS } from './scoringEngine.js';
-import { isAidedFacultyRecord } from './aidedFaculty.js';
+import { isNonMarkableAppraisal } from './aidedFaculty.js';
 
 export const exportAppraisalToExcel = async ({
   user,
@@ -15,7 +15,7 @@ export const exportAppraisalToExcel = async ({
   const userRole = roleParam || user?.role || 'Faculty';
   const isPrincipalOrAdmin = userRole === 'Principal' || userRole === 'Admin';
   const isHod = userRole === 'HOD';
-  const isAidedDoc = Boolean(isAided || isAidedFacultyRecord(record) || isAidedFacultyRecord(user));
+  const isAidedDoc = Boolean(isAided || isNonMarkableAppraisal(record, user));
 
   const workbook = new ExcelJS.Workbook();
   workbook.creator = 'TCE Annual Faculty Report System';
