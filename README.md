@@ -58,7 +58,6 @@ sequenceDiagram
 3. **IQAC**: Campus-wide quality audit across all **17 departments**, dedicated review pills for **HoD Approvals**, **Your Approvals**, **HOD** self-submissions, and **Dean** self-submissions, **Dual-Thumb (`Min`–`Max`) Score Range Filter**, bulk approve/revert workflows, **Section / Criteria Audit**, **Analytics Dashboard**, **Non-Logged Users** audit, and **CSV / PDF Roster Exports**.
 4. **Registrar**: Institutional oversight across all **17 departments** (including a dedicated **Submitted** & **Aided** view), **Master Faculty Directory Management**, **Dynamic HoD Rotation & Handover**, new faculty onboarding, and compliance CSV exports.
 5. **Principal**: Apex executive workbench covering all regular faculty, **HOD**, **Dean**, and **Registrar** submissions, read-only score inspection, bulk verification, executive ratification/endorsement (`isLocked: true`), **Non-Logged Users** tracking, and campus-wide analytics.
-6. **Super Admin**: **5-Role Switcher** (`Principal`, `Registrar`, `IQAC`, `HoD`, `Faculty`) combined with **3 Template Modes** (`Engineering`, `Architecture`, `Aided`) for end-to-end verification.
 
 ---
 
