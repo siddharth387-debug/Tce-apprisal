@@ -1,201 +1,237 @@
 ﻿# 🎓 Thiagarajar College of Engineering (TCE)
-## Annual Faculty Performance Appraisal & Governance System
+## Annual Faculty Academic Report (AFAR-2025-26) & Performance Governance System
 
-[![React](https://img.shields.io/badge/React-19.x-blue.svg)](https://reactjs.org/)
-[![Vite](https://img.shields.io/badge/Vite-8.x-purple.svg)](https://vitejs.dev/)
-[![Node.js](https://img.shields.io/badge/Node.js-20.x-green.svg)](https://nodejs.org/)
+[![React](https://img.shields.io/badge/React-19.x-blue.svg)](https://react.dev/)
+[![Vite](https://img.shields.io/badge/Vite-8.x-purple.svg)](https://vite.dev/)
+[![Node.js](https://img.shields.io/badge/Node.js-%3E%3D20.0.0-green.svg)](https://nodejs.org/)
 [![Express](https://img.shields.io/badge/Express-5.x-lightgrey.svg)](https://expressjs.com/)
-[![MongoDB Atlas](https://img.shields.io/badge/MongoDB-Atlas%20Cloud-brightgreen.svg)](https://www.mongodb.com/atlas)
+[![MongoDB Atlas](https://img.shields.io/badge/MongoDB-Atlas%20%2F%20Mongoose%209-brightgreen.svg)](https://www.mongodb.com/atlas)
 [![TailwindCSS](https://img.shields.io/badge/TailwindCSS-3.x-38B2AC.svg)](https://tailwindcss.com/)
+[![Docker](https://img.shields.io/badge/Docker-Compose%20Ready-2496ED.svg)](https://www.docker.com/)
 [![License](https://img.shields.io/badge/License-Institutional-maroon.svg)](#)
 
-A unified, multi-tier institutional performance appraisal platform engineered for **Thiagarajar College of Engineering (TCE), Madurai** (A Govt. Aided Autonomous Institution Affiliated to Anna University, NAAC A++).
+A unified, multi-tier **Annual Faculty Academic Report (AFAR)** and institutional appraisal governance platform engineered for **Thiagarajar College of Engineering (TCE), Madurai** *(A Govt. Aided Autonomous Institution Affiliated to Anna University, Accredited with NAAC A++)*.
 
 ---
 
 ## 📌 Table of Contents
 - [Architecture & Governance Hierarchy](#-architecture--governance-hierarchy)
+- [Report Tracks (Self-Supporting, Architecture & Aided)](#-report-tracks-self-supporting-architecture--aided)
 - [Key Features & Modules](#-key-features--modules)
-- [Appraisal Evaluation Rubric (9 Sections)](#-appraisal-evaluation-rubric-9-sections)
+- [Evaluation Rubric (9 Sections — 200 Marks)](#-evaluation-rubric-9-sections--200-marks)
 - [Tech Stack](#-tech-stack)
 - [Getting Started & Local Setup](#-getting-started--local-setup)
 - [Environment Variables](#-environment-variables)
-- [Production Deployment Guide](#-production-deployment-guide)
-- [Institutional Directory & Role Mapping](#-institutional-directory--role-mapping)
+- [Production Deployment Guide (Docker & Cloud)](#-production-deployment-guide-docker--cloud)
+- [Database Backup & Recovery](#-database-backup--recovery)
+- [Institutional Directory (17 Departments)](#-institutional-directory-17-departments)
 
 ---
 
 ## 🏛️ Architecture & Governance Hierarchy
 
-The platform implements strict institutional role separation to satisfy NAAC, NBA, and NIRF accreditation audits:
+The platform enforces strict role separation and hierarchical routing to satisfy **NAAC, NBA, NIRF, and COA** accreditation audits:
 
 ```mermaid
 sequenceDiagram
     autonumber
     actor Faculty as 📋 Faculty (Author)
     actor HoD as 🏢 Head of Department (Evaluator)
+    actor IQAC as 📊 IQAC (Quality Audit)
     actor Principal as 🎓 Principal (Apex Executive)
-    participant CloudDB as 🍃 MongoDB Atlas
+    participant CloudDB as 🍃 MongoDB Cluster
 
-    Faculty->>Faculty: Completes 9 Sections + Uploads Evidence Proofs
-    Faculty->>CloudDB: Submits Appraisal (Status: "Pending")
-    HoD->>HoD: Reviews Evidence & Validates Subsection Marks
-    HoD->>CloudDB: Approves / Adjusts Scores (Status: "Approved")
-    Principal->>Principal: High-Level Inspection of Scores & Feedback
-    Principal->>CloudDB: Formally Endorses & Locks (Status: "Ratified", isLocked: true)
-    CloudDB-->>Faculty: Displays Official Institutional Ratification Badge
-    CloudDB-->>CloudDB: PDF & Print Reports generate Principal Digital Seal
+    Faculty->>CloudDB: Auto-Saves Drafts & Submits Report (Status: "Pending")
+    Note over Faculty,HoD: HoD & Dean personal submissions bypass HoD inbox -> IQAC & Principal<br/>Registrar personal submission routes directly -> Principal
+    HoD->>HoD: Reviews Submitted Reports (Drafts Excluded from HoD Queue)
+    HoD->>CloudDB: Validates Proof Links, Adjusts Subsection Marks & Approves ("Approved")
+    IQAC->>IQAC: Campus-Wide Audit, Dual-Thumb Score Range Filter & Criteria Audit
+    IQAC->>CloudDB: Verifies / Bulk-Approves & Records IQAC Audit Remarks
+    Principal->>Principal: Executive Oversight Across Faculty, HoD, Dean & Registrar Queues
+    Principal->>CloudDB: Ratifies / Endorses & Locks Record (isLocked: true)
+    CloudDB-->>Faculty: Issues Official PDF, Excel & Print Reports with Institutional Status
 ```
 
-### Institutional Role Privileges:
-1. **Faculty**: Fill out 9-section self-appraisal, auto-save drafts offline, submit to database, view historical status & feedback, download official PDF/Excel reports.
-2. **Head of Department (HoD)**: Dual-mode workspace (switch between departmental evaluation inbox and personal self-appraisal), line-by-line mark evaluation, subsection remarks, AI-assisted feedback generation, and approve/return workflows.
-3. **Registrar**: Campus-wide oversight across all 16 departments, Department Management & HoD Rotation/Handover portal, new faculty registration, and compliance tracking.
-4. **Principal**: College-wide accreditation benchmarks & analytics, read-only inspection of HoD scores, executive commendations, and one-click institutional ratification and permanent audit locking.
-5. **Super Admin**: 4-Tier Master Switcher (`Principal`, `Registrar`, `HoD`, `Faculty`) for executive testing and institutional management.
+### Institutional Role Privileges
+1. **Faculty**: Complete the 9-section **Annual Faculty Report**, auto-save cloud drafts across devices, validate proof links, submit for review, track live approval status/remarks, and download official PDF, Excel, and print-ready reports.
+2. **Head of Department (HoD)**: Departmental evaluation inbox strictly scoped to **submitted** regular faculty reports (unsubmitted drafts and leadership submissions are excluded), line-by-line subsection mark adjustments, section remarks, AI-assisted summary feedback, **Section Audit**, **Non-Logged Users** tracking, and **CSV Export**. *(HoDs sign in with their personal `@tce.edu` email to complete their own report).*
+3. **IQAC**: Campus-wide quality audit across all **17 departments**, dedicated review pills for **HoD Approvals**, **Your Approvals**, **HOD** self-submissions, and **Dean** self-submissions, **Dual-Thumb (`Min`–`Max`) Score Range Filter**, bulk approve/revert workflows, **Section / Criteria Audit**, **Analytics Dashboard**, **Non-Logged Users** audit, and **CSV / PDF Roster Exports**.
+4. **Registrar**: Institutional oversight across all **17 departments** (including a dedicated **Submitted** & **Aided** view), **Master Faculty Directory Management**, **Dynamic HoD Rotation & Handover**, new faculty onboarding, and compliance CSV exports.
+5. **Principal**: Apex executive workbench covering all regular faculty, **HOD**, **Dean**, and **Registrar** submissions, read-only score inspection, bulk verification, executive ratification/endorsement (`isLocked: true`), **Non-Logged Users** tracking, and campus-wide analytics.
+6. **Super Admin**: **5-Role Switcher** (`Principal`, `Registrar`, `IQAC`, `HoD`, `Faculty`) combined with **3 Template Modes** (`Engineering`, `Architecture`, `Aided`) for end-to-end verification.
+
+---
+
+## 🧩 Report Tracks (Self-Supporting, Architecture & Aided)
+
+| Track | Target Faculty | Scoring & Workflow Behavior |
+| :--- | :--- | :--- |
+| **Standard Engineering / Humanities & Sciences** | Self-Supporting Engineering, Science, Humanities, MCA & Management Departments | Scored out of **200 Marks** across Sections I–IX using automated rubric caps + HoD subsection overrides. |
+| **T'SEDA Architecture (`ARCH`)** | B.Arch / M.Arch Faculty (`*arch@tce.edu`) | Scored out of **200 Marks** using **COA-aligned subsections** (Studio Pedagogy, Educational Tours, Design Competitions, Creative Scholarship, Student Architectural Exhibitions). |
+| **Grant-in-Aid (`Aided • Non-Marking`)** | Government-Aided Faculty (`src/aidedFaculty.js`) | Non-scored **Annual Faculty Report** (`nonMarkable: true` frozen at submission time). Displays dedicated **Aided** & **Submitted** badges and generates non-marking PDF, Excel, and Print reports. |
 
 ---
 
 ## ✨ Key Features & Modules
 
-- **Master Faculty Directory (350+ Members across 16 Departments)**:
-  - Dual-email recognition supporting both personal emails (`name@tce.edu`) and department generic emails (`hodcse@tce.edu`).
-  - Automatic JSON, CSV, and XLSX directory extraction and synchronization.
-
-- **Dynamic HoD Rotation & Handover Engine**:
-  - Secure leadership transitions (`POST /api/directory/change-hod`).
-  - Automatic demotion of outgoing HoD to faculty mode (unlocking their self-appraisal workbench) and promotion of incoming HoD with departmental evaluation rights.
-  - Immutability guarantee: Historical appraisals submitted under previous HoDs preserve their original signatures and marks.
-
-- **Zero Ghost-Marks Scoring Engine**:
-  - Content-dependent evaluation guards across all 9 sections.
-  - Automatically eliminates blank placeholder rows containing default dropdowns on submission.
-
-- **Principal Institutional Endorsement & Permanent Audit Lock**:
-  - Single-click executive sign-off (`POST /api/appraisals/endorse`) setting `isLocked: true`.
-  - Permanently freezes scores against tampering and issues an institutional ratification certificate.
-
+- **Master Faculty Directory (17 Departments)**:
+  - Recognizes personal institutional emails (`name@tce.edu`), alternate email aliases, and official role accounts (`hod*@tce.edu`, `iqac@tce.edu`, `headiqac@tce.edu`, `registrar@tce.edu`, `principal@tce.edu`).
+- **Dynamic HoD Rotation & Handover Engine (`POST /api/directory/change-hod`)**:
+  - Promotes incoming HoDs and transitions outgoing HoDs back to regular faculty while preserving historical evaluation signatures and marks.
+- **Zero Ghost-Marks & Auto-Save Protection Engine**:
+  - Content-dependent scoring guards eliminate blank placeholder rows and require supporting proof links where mandated.
+  - Hardened atomic upsert logic (`POST /api/appraisals`) guarantees late auto-save beacons never demote an already-submitted or HoD-approved report back to `Draft`.
+- **Non-Logged Users & Submission Compliance Audit (`🚫 Non-Logged Users`)**:
+  - Real-time department-wise roster in **IQAC**, **Principal**, and **HoD** views identifying active directory faculty who have not yet logged in or started a report, with one-click CSV download.
+- **Section / Criteria Audit & Interactive Analytics (`recharts`)**:
+  - Drill down into any NAAC/NBA criteria subsection across departments and export evidence links and entries directly to CSV.
 - **Multi-Format Export Engine**:
-  - **Native PDF Exporter (`jspdf-autotable`)**: Generates print-ready documents with clickable hyperlink proofs, institutional banners, executive score summary matrix, and digital signature stamps.
-  - **Excel Exporter (`xlsx`)**: Multi-sheet workbook formatted for departmental accreditation reporting.
+  - **PDF Exporter (`jspdf` + `jspdf-autotable`)**: Individual faculty reports with clickable evidence links and IQAC/Principal roster PDFs.
+  - **Excel Exporters (`exceljs` + `xlsx`)**: Server-side print-calibrated A4 summary & detailed workbooks (`/api/appraisals/:id/export`) plus client-side multi-sheet workbooks.
+  - **Context-Aware CSV Exporter**: Instant filtered CSV downloads across IQAC, Principal, HoD, and Registrar tables.
+- **Security, Active Sessions & Notifications**:
+  - Google OAuth 2.0 + JWT verification restricted to `@tce.edu` institutional accounts.
+  - Server-tracked `UserSession` records with a **15-minute idle timeout** (warning modal at 13 minutes).
+  - Optional SMTP email notifications via `nodemailer` (`server/mailer.js`).
 
 ---
 
-## 📊 Appraisal Evaluation Rubric (9 Sections)
+## 📊 Evaluation Rubric (9 Sections — 200 Marks)
 
-| Section | Title | Max Marks | Key Evaluation Parameters |
-| :--- | :--- | :---: | :--- |
-| **I** | **Teaching & Learning** | **50** | Courses handled, course files, syllabus design, value-added courses, innovative teaching, NPTEL, student feedback, pass %, CO attainment. |
-| **II** | **Research & Publications** | **50** | SCI/Scopus indexed journals, citations (h-index/i10-index), books, book chapters, conference papers, research collaborations, PhD supervision. |
-| **III** | **Patents & Innovation** | **20** | Patents published/granted, transfer of technology, prototypes developed, student hackathon prizes. |
-| **IV** | **Sponsored Research & Consultancy** | **20** | Sponsored R&D funding (sanctioned amount, PI/Co-PI), industrial consultancy projects. |
-| **V** | **International Engagement** | **10** | Partner university collaborations, visiting adjunct positions abroad, foreign faculty hosted, QS/NIRF survey nominations. |
-| **VI** | **Faculty Development** | **20** | FDP/STTP attended, programs organized, resource person/keynote talks, professional memberships, editorial board positions. |
-| **VII** | **Industry Interaction** | **10** | Partial course delivery by industry experts, industrial visits, faculty industrial internships, employer engagement. |
-| **VIII** | **Student Development** | **5** | Student project publications, hackathon mentoring, student startup incubation support. |
-| **IX** | **Institutional Development** | **20** | DLCs, departmental committees, college-level committees, statutory administrative roles (Dean, HoD, CoE, IQAC). |
-| **Total** | **Grand Institutional Score** | **200** | **Comprehensive Normalized Faculty Appraisal Index** |
+> *Note: Grant-in-Aid (`Aided`) faculty complete the same 9 academic domains as a non-marking **Annual Faculty Report** without numerical score caps.*
+
+| Section | Assessment Domain | Max Marks | Key Evaluation Parameters |
+| :---: | :--- | :---: | :--- |
+| **I** | **Teaching & Learning** | **50** | Courses handled (`8`), course files (`5`), courses designed (`5`), value-added courses (`4`), innovative teaching / studio pedagogy (`5`), academic collaborations (`4`), mentoring (`2`), NPTEL/SWAYAM certifications (`4`), student feedback (`4`), result analysis (`5`), CO attainment (`4`). |
+| **II** | **Research & Publications** | **55** | SCI/WoS/Scopus journal papers (`15`), citations received (`8`), Q1 citations (`7`), books & chapters (`5`), conference papers (`4`), research collaborations (`5`), PhD scholars registered (`5`), PhD awarded / creative scholarship (`6`). |
+| **III** | **Patents, Products & Competitions** | **15** | Patents published (`2`), patents granted / licensed (`6`), technology transfer (`3`), product/prototype development (`2`), national/international competitions & design awards (`2`). |
+| **IV** | **Sponsored Research & Consultancy** | **15** | Externally funded R&D projects (`8`) and industrial consultancy / testing projects (`7`). |
+| **V** | **International Engagement** | **10** | MoUs / international collaborations, visiting positions abroad, foreign faculty hosted, international joint events, QS/NIRF academic/employer nominations *(capped at 10 marks)*. |
+| **VI** | **Faculty Development & Outreach** | **20** | FDP/STTP attended (`3`), conferences/workshops organized (`4`), invited resource person talks (`4`), professional society memberships (`1`), reviewer/editorial roles (`2`), MOOCs / e-content developed (`6`). |
+| **VII** | **Industry Interaction** | **10** | Partial course delivery by industry experts (`4`), industrial visits organized (`2`), faculty industrial internships (`3`), employer engagement (`1`). |
+| **VIII** | **Student Development & Mentoring** | **5** | Student project publications (`2`), hackathon/competition mentoring (`2`), student startup/incubation & exhibition support (`1`). |
+| **IX** | **Institutional & Departmental Development** | **20** | Department-level coordinator roles (`9.1`, up to `10`), college-level coordinator roles including Women Chief Coordinator (`9.2`, up to `10`), statutory leadership roles such as Dean / Associate Dean / HoD / CoE / Head IQAC (`9.3`, up to `20`) — *overall Section IX capped at 20 marks*. |
+| **Total** | **Grand Institutional Score** | **200** | **Normalized 200-Point Faculty Evaluation Index** |
 
 ---
 
 ## 💻 Tech Stack
 
-### Frontend:
-- **Framework**: React 19 + Vite 8
-- **Styling**: TailwindCSS 3 + PostCSS
-- **Authentication**: `@react-oauth/google` + `jwt-decode`
-- **Data & Export**: `axios`, `jspdf`, `jspdf-autotable`, `xlsx`, `html2canvas`, `dompurify`
+### Frontend
+- **Core**: React `19.2` + Vite `8.2`
+- **Styling**: TailwindCSS `3.4` + PostCSS + Autoprefixer
+- **Authentication**: `@react-oauth/google`, `jwt-decode`
+- **Charts & Exports**: `recharts`, `jspdf`, `jspdf-autotable`, `xlsx`, `file-saver`, `html2canvas`, `dompurify`, `axios`
 
-### Backend:
-- **Runtime**: Node.js 20+ / Express 5
-- **Database**: MongoDB Atlas Cloud Cluster via `mongoose 9`
-- **Security & Tokens**: `jsonwebtoken`, `google-auth-library`, `cors`, `dotenv`
+### Backend
+- **Runtime & API**: Node.js `>= 20.0.0` + Express `5.2` (ES Modules)
+- **Database**: MongoDB Atlas / Replica Set via `mongoose 9.9`
+- **Security, Mail & Reporting**: `google-auth-library`, `jsonwebtoken`, `nodemailer`, `exceljs`, `xlsx`, `cors`, `dotenv`
 
 ---
 
 ## 🚀 Getting Started & Local Setup
 
 ### 1. Prerequisites
-- Node.js (v18.x or v20.x recommended)
-- Git
-- Active MongoDB Atlas connection URI
-- Google Cloud OAuth 2.0 Client ID
+- **Node.js `>= 20.0.0`** (Required for Vite 8 & Mongoose 9)
+- **Git**
+- **MongoDB Atlas** (or local MongoDB) connection URI
+- **Google Cloud OAuth 2.0 Client ID** configured for `@tce.edu`
 
-### 2. Clone Repository & Install Dependencies
+### 2. Clone & Install
 ```bash
-git clone https://github.com/<your-username>/tce-appraisal.git
-cd tce-appraisal
-
-# Install dependencies for both frontend and backend
+git clone https://github.com/siddharth387-debug/Tce-apprisal.git
+cd Tce-apprisal
 npm install
 ```
 
 ### 3. Configure Environment Variables
-Copy `.env.example` to `.env`:
+Copy [.env.example](.env.example) to `.env` and populate your credentials:
 ```bash
 cp .env.example .env
 ```
-Fill in your credentials in `.env`:
-```env
-# Frontend
-VITE_GOOGLE_CLIENT_ID=your-google-oauth-client-id.apps.googleusercontent.com
-VITE_API_BASE_URL=http://localhost:5000/api
 
-# Backend
-PORT=5000
-FRONTEND_ORIGIN=http://localhost:5173
-GOOGLE_CLIENT_ID=your-google-oauth-client-id.apps.googleusercontent.com
-JWT_SECRET=your-random-secret-key
-MONGO_URI=mongodb+srv://<user>:<password>@cluster0.mongodb.net/tce_appraisal?retryWrites=true&w=majority
-```
+### 4. Start Development Servers
+Run the backend API and Vite dev client in two terminals:
 
-### 4. Run Development Servers
-
-In terminal 1 (Backend API Server):
 ```bash
+# Terminal 1 — Express API Server (http://localhost:5000)
 npm run server
-# Server listening on http://localhost:5000
 ```
 
-In terminal 2 (Frontend Client):
 ```bash
+# Terminal 2 — Vite Frontend Dev Server (http://localhost:5173)
 npm run dev
-# Vite client running on http://localhost:5173
 ```
 
 ---
 
-## 🌐 Production Deployment Guide
+## 🔐 Environment Variables
 
-### Option A: Vercel (Frontend) + Render (Backend) — *Recommended*
-
-#### 1. Deploy Backend on **Render.com**:
-- **Type**: Web Service
-- **Build Command**: `npm install`
-- **Start Command**: `node server/index.js`
-- **Environment Variables**: Add `PORT`, `MONGO_URI`, `JWT_SECRET`, `GOOGLE_CLIENT_ID`, `FRONTEND_ORIGIN`.
-
-#### 2. Deploy Frontend on **Vercel.com**:
-- **Framework Preset**: `Vite`
-- **Build Command**: `npm run build`
-- **Output Directory**: `dist`
-- **Environment Variables**:
-  - `VITE_GOOGLE_CLIENT_ID`: `your-google-client-id`
-  - `VITE_API_BASE_URL`: `https://your-render-backend-url.onrender.com/api`
-
-#### 3. Update Google Cloud Console:
-- Add your live Vercel URL (e.g. `https://tce-appraisal.vercel.app`) to **Authorized JavaScript origins** in [Google Cloud Console](https://console.cloud.google.com/apis/credentials).
+| Variable | Scope | Required | Description |
+| :--- | :---: | :---: | :--- |
+| `VITE_GOOGLE_CLIENT_ID` | Frontend | Yes | Google OAuth 2.0 Web Client ID |
+| `VITE_API_BASE_URL` | Frontend | Yes | `http://localhost:5000/api` (local dev), `/api` (Docker Nginx proxy), or full Render API URL |
+| `GOOGLE_CLIENT_ID` | Backend | Yes | Google OAuth 2.0 Web Client ID (must match frontend) |
+| `JWT_SECRET` | Backend | Yes | High-entropy secret key used to sign session JWTs |
+| `MONGO_URI` | Backend | Yes | MongoDB connection string (`MONGODB_URI` also supported) |
+| `FRONTEND_ORIGIN` | Backend | Yes | Allowed browser origin(s) for CORS (e.g., `http://localhost:5173` or `https://appraisal.tce.edu`) |
+| `PORT` | Backend | No | Express API port (defaults to `5000`) |
+| `WEBHOOK_SECRET` | Backend | No | Minimum 16-character secret enabling the ERP faculty sync webhook |
+| `SMTP_HOST` / `SMTP_PORT` / `SMTP_SECURE` | Backend | No | SMTP server details for email notifications |
+| `SMTP_USER` / `SMTP_PASS` / `MAIL_FROM` | Backend | No | SMTP credentials and sender address |
 
 ---
 
-## 🏛️ Institutional Directory & Role Mapping
+## 🌐 Production Deployment Guide (Docker & Cloud)
 
-TCE's 16 active departments are pre-configured:
-`CSE`, `IT`, `ECE`, `EEE`, `MECH`, `CIVIL`, `MECT`, `CSBS`, `MCA`, `AI`, `AMCS`, `ARCH`, `MATH`, `PHY`, `CHEM`, `ENG`.
+### Option A: Docker Compose (On-Premise Campus Linux Server)
+The repository includes multi-container Docker support ([Dockerfile.backend](Dockerfile.backend), [Dockerfile.frontend](Dockerfile.frontend), [docker-compose.yml](docker-compose.yml)) with built-in healthchecks, Nginx `/api` reverse proxying, and persistent backup volumes:
+
+```bash
+# Build and start both API and Nginx-served frontend containers
+npm run docker:up
+
+# Stop containers
+npm run docker:down
+```
+
+### Option B: Vercel (Frontend) + Render (Backend)
+1. **Backend on Render**:
+   - **Build Command**: `npm install`
+   - **Start Command**: `node server/index.js`
+   - **Env Vars**: `PORT`, `MONGO_URI`, `JWT_SECRET`, `GOOGLE_CLIENT_ID`, `FRONTEND_ORIGIN` (plus optional `SMTP_*`).
+2. **Frontend on Vercel**:
+   - **Framework Preset**: `Vite` (`npm run build`, output directory `dist`)
+   - **Env Vars**: `VITE_GOOGLE_CLIENT_ID`, `VITE_API_BASE_URL=https://<your-render-service>.onrender.com/api`
+3. **Google Cloud Console**:
+   - Add your deployed frontend domain to **Authorized JavaScript origins** under your OAuth 2.0 Client ID.
+
+---
+
+## 💾 Database Backup & Recovery
+
+Automated daily snapshots are scheduled via [server/autoBackup.js](server/autoBackup.js), and manual backups/restores can be executed anytime:
+
+```bash
+# Export a timestamped JSON snapshot of MongoDB collections
+npm run backup
+
+# Restore collections from a backup snapshot
+npm run restore
+```
+
+---
+
+## 🏛️ Institutional Directory (17 Departments)
+
+All **17 active academic departments** of TCE are pre-configured with department alias normalization and official HoD role routing:
+
+`CSE` • `IT` • `ECE` • `EEE` • `MECH` • `CIVIL` • `MECT` • `CSBS` • `MCA` • `AI` • `AMCS` • `ARCH` • `FT` • `MATH` • `PHY` • `CHEM` • `ENG`
 
 ---
 
 ## 📄 License & Intellectual Property
 
-Developed for **Thiagarajar College of Engineering (TCE), Madurai, Tamil Nadu, India**.  
+Developed for **Thiagarajar College of Engineering (TCE), Madurai – 625 015, Tamil Nadu, India**.  
 *All rights reserved.*
