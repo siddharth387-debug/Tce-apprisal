@@ -5196,15 +5196,196 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
     return isNonMarkableAppraisal(activeTimelineRecord, user);
   }, [isMasterUser, masterAppraisalMode, isReviewMode, user, activeTimelineRecord]);
 
-  const isFacultySubmissionTemporarilyBlocked = false;
+  const [formFreezeState, setFormFreezeState] = useState({
+    loaded: false,
+    frozen: false,
+    editable: true,
+    editableUntil: null,
+    editableUntilFormatted: null,
+    message: '',
+    changedBy: null,
+    changedAt: null,
+    canManageFreeze: false,
+    academicWindow: null,
+  });
+  const formFreezeRef = useRef(formFreezeState);
+  useEffect(() => {
+    formFreezeRef.current = formFreezeState;
+  }, [formFreezeState]);
+
+  const [showFreezeConfirmModal, setShowFreezeConfirmModal] = useState(false);
+  const [showUnfreezeModal, setShowUnfreezeModal] = useState(false);
+  const [unfreezeSelectedDate, setUnfreezeSelectedDate] = useState('');
+  const [unfreezeCalendarMonthIdx, setUnfreezeCalendarMonthIdx] = useState(0);
+  const [isFreezeActionSubmitting, setIsFreezeActionSubmitting] = useState(false);
+  const [freezeActionError, setFreezeActionError] = useState('');
+
+  const fetchFormFreezeState = useCallback(async () => {
+    const activeToken = getAuthToken() || user?.token;
+    if (!activeToken) return null;
+    try {
+      const resp = await axios.get(
+        `${API_BASE_URL}/form-freeze?timeline=${encodeURIComponent(selectedTimeline || '')}&_ts=${Date.now()}`,
+        {
+          withCredentials: true,
+          headers: { Authorization: `Bearer ${activeToken}`, 'Cache-Control': 'no-cache' },
+        }
+      );
+      if (resp?.data && typeof resp.data.frozen === 'boolean') {
+        const nextState = {
+          loaded: true,
+          frozen: Boolean(resp.data.frozen),
+          editable: !resp.data.frozen,
+          editableUntil: resp.data.editableUntil || null,
+          editableUntilFormatted: resp.data.editableUntilFormatted || null,
+          message: resp.data.message || '',
+          changedBy: resp.data.changedBy || null,
+          changedAt: resp.data.changedAt || null,
+          canManageFreeze: Boolean(resp.data.canManageFreeze),
+          academicWindow: resp.data.academicWindow || null,
+        };
+        formFreezeRef.current = nextState;
+        setFormFreezeState(nextState);
+        return nextState;
+      }
+    } catch (err) {
+      console.warn('Form freeze state check failed:', err?.message);
+    }
+    return null;
+  }, [user?.token, selectedTimeline]);
+
+  // Poll freeze state on page load, every 60 seconds, and on tab visibility restore
+  useEffect(() => {
+    if (!user) return;
+    fetchFormFreezeState();
+    const pollTimer = setInterval(() => {
+      fetchFormFreezeState();
+    }, 60000);
+    const onVis = () => {
+      if (document.visibilityState === 'visible') {
+        fetchFormFreezeState();
+      }
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      clearInterval(pollTimer);
+      document.removeEventListener('visibilitychange', onVis);
+    };
+  }, [user, fetchFormFreezeState]);
+
+  const formatIsoToDdMonYyyy = useCallback((isoStr) => {
+    if (!isoStr || !/^\d{4}-\d{2}-\d{2}$/.test(isoStr)) return '';
+    const [y, m, d] = isoStr.split('-').map(Number);
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    return `${String(d).padStart(2, '0')} ${months[m - 1] || ''} ${y}`;
+  }, []);
+
+  const unfreezeAcademicBounds = useMemo(() => {
+    const win = formFreezeState.academicWindow;
+    if (win && win.minDate && win.maxDate && win.todayIso) {
+      return win;
+    }
+    const istNow = new Date(Date.now() + 5.5 * 60 * 60 * 1000);
+    const yr = istNow.getUTCFullYear();
+    const mo = istNow.getUTCMonth() + 1;
+    const dy = istNow.getUTCDate();
+    const todayIso = `${yr}-${String(mo).padStart(2, '0')}-${String(dy).padStart(2, '0')}`;
+    const startYear = mo >= 7 ? yr : yr - 1;
+    return {
+      academicYear: `${startYear}-${startYear + 1}`,
+      startYear,
+      endYear: startYear + 1,
+      minDate: `${startYear}-07-01`,
+      maxDate: `${startYear + 1}-06-30`,
+      todayIso,
+    };
+  }, [formFreezeState.academicWindow]);
+
+  const unfreezeAcademicMonths = useMemo(() => {
+    const sYear = Number(unfreezeAcademicBounds.startYear);
+    const monthNames = ['July', 'August', 'September', 'October', 'November', 'December', 'January', 'February', 'March', 'April', 'May', 'June'];
+    return monthNames.map((name, idx) => {
+      const mNum = idx < 6 ? 7 + idx : idx - 5;
+      const yNum = idx < 6 ? sYear : sYear + 1;
+      return { idx, name, month: mNum, year: yNum, label: `${name} ${yNum}` };
+    });
+  }, [unfreezeAcademicBounds.startYear]);
+
+  const handleOpenUnfreezePicker = useCallback(() => {
+    setFreezeActionError('');
+    const today = unfreezeAcademicBounds.todayIso;
+    let initialIso = today;
+    if (formFreezeState.editableUntil) {
+      const istUntil = new Date(new Date(formFreezeState.editableUntil).getTime() + 5.5 * 60 * 60 * 1000);
+      const candidate = `${istUntil.getUTCFullYear()}-${String(istUntil.getUTCMonth() + 1).padStart(2, '0')}-${String(istUntil.getUTCDate()).padStart(2, '0')}`;
+      if (candidate >= today && candidate >= unfreezeAcademicBounds.minDate && candidate <= unfreezeAcademicBounds.maxDate) {
+        initialIso = candidate;
+      }
+    }
+    if (initialIso < unfreezeAcademicBounds.minDate) initialIso = unfreezeAcademicBounds.minDate;
+    if (initialIso > unfreezeAcademicBounds.maxDate) initialIso = unfreezeAcademicBounds.maxDate;
+    setUnfreezeSelectedDate(initialIso);
+    const [iy, im] = initialIso.split('-').map(Number);
+    const matchedIdx = unfreezeAcademicMonths.findIndex((m) => m.year === iy && m.month === im);
+    setUnfreezeCalendarMonthIdx(matchedIdx >= 0 ? matchedIdx : 0);
+    setShowUnfreezeModal(true);
+  }, [unfreezeAcademicBounds, formFreezeState.editableUntil, unfreezeAcademicMonths]);
+
+  const handleConfirmFreezeForm = useCallback(async () => {
+    const activeToken = getAuthToken() || user?.token;
+    if (!activeToken || isFreezeActionSubmitting) return;
+    setIsFreezeActionSubmitting(true);
+    setFreezeActionError('');
+    try {
+      await axios.post(
+        `${API_BASE_URL}/form-freeze/freeze`,
+        { timeline: selectedTimeline },
+        {
+          withCredentials: true,
+          headers: { Authorization: `Bearer ${activeToken}` },
+        }
+      );
+      await fetchFormFreezeState();
+      setShowFreezeConfirmModal(false);
+    } catch (err) {
+      setFreezeActionError(err?.response?.data?.message || err?.message || 'Failed to freeze form.');
+    } finally {
+      setIsFreezeActionSubmitting(false);
+    }
+  }, [user?.token, isFreezeActionSubmitting, selectedTimeline, fetchFormFreezeState]);
+
+  const handleConfirmUnfreezeForm = useCallback(async () => {
+    const activeToken = getAuthToken() || user?.token;
+    if (!activeToken || !unfreezeSelectedDate || isFreezeActionSubmitting) return;
+    setIsFreezeActionSubmitting(true);
+    setFreezeActionError('');
+    try {
+      await axios.post(
+        `${API_BASE_URL}/form-freeze/unfreeze`,
+        { date: unfreezeSelectedDate, timeline: selectedTimeline },
+        {
+          withCredentials: true,
+          headers: { Authorization: `Bearer ${activeToken}` },
+        }
+      );
+      await fetchFormFreezeState();
+      setShowUnfreezeModal(false);
+    } catch (err) {
+      setFreezeActionError(err?.response?.data?.message || err?.message || 'Failed to unfreeze form.');
+    } finally {
+      setIsFreezeActionSubmitting(false);
+    }
+  }, [user?.token, unfreezeSelectedDate, isFreezeActionSubmitting, selectedTimeline, fetchFormFreezeState]);
+
+  const isFormFrozenForFaculty = !isReviewMode && Boolean(formFreezeState.frozen);
 
   const isEditable = useMemo(() => {
     if (isReviewMode) return false;
-    if (isFacultySubmissionTemporarilyBlocked) return false;
+    if (isFormFrozenForFaculty) return false;
     if (!activeTimelineRecord) return true;
     const status = (activeTimelineRecord.appraisalStatus || '').toUpperCase().trim();
     return status === 'DRAFT' || status === 'NOT APPROVED' || status === 'FIX NEEDED' || status === 'REJECTED' || status === 'NOT SUBMITTED' || !status;
-  }, [activeTimelineRecord, isReviewMode, isFacultySubmissionTemporarilyBlocked]);
+  }, [activeTimelineRecord, isReviewMode, isFormFrozenForFaculty]);
 
   // Workspace persistence effect - debounced by 500ms so it never freezes the main thread on keystrokes
   React.useEffect(() => {
@@ -5301,7 +5482,7 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
   const saveDraftToCloud = useCallback(async (isAuto = false, isUnloading = false) => {
     const recordStatus = (activeTimelineRecord?.appraisalStatus || '').toUpperCase().trim();
     const isLockedOrSubmitted = ['PENDING', 'SUBMITTED', 'PENDING REVIEW', 'APPROVED', 'HOD APPROVED', 'IQAC APPROVED', 'RATIFIED', 'ENDORSED', 'PRINCIPAL APPROVED'].includes(recordStatus);
-    if (!user || !selectedTimeline || isPrincipal || isRegistrar || !isEditable || isLockedOrSubmitted) return;
+    if (!user || !selectedTimeline || isPrincipal || isRegistrar || formFreezeRef.current?.frozen || !isEditable || isLockedOrSubmitted) return;
     const activeToken = getAuthToken() || user?.token;
     if (!activeToken) return;
 
@@ -5501,6 +5682,14 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
 
       return response.data?.data || true;
     } catch (err) {
+      if (err?.response?.status === 423) {
+        const lockedMsg = err?.response?.data?.message || 'Appraisal form is locked by the administration.';
+        setFormFreezeState((prev) => {
+          const next = { ...prev, loaded: true, frozen: true, editable: false, message: lockedMsg };
+          formFreezeRef.current = next;
+          return next;
+        });
+      }
       console.error("Cloud draft sync failed:", err.message);
       setCloudSyncState('error');
       throw err;
@@ -5524,6 +5713,16 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
     }
 
     try {
+      const latestFreeze = await fetchFormFreezeState();
+      if (latestFreeze?.frozen || formFreezeRef.current?.frozen) {
+        setManualSaveToast({
+          type: 'error',
+          message: latestFreeze?.message || 'Appraisal form is locked by the administration.',
+          time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        });
+        return;
+      }
+
       await saveDraftToCloud(false, false);
       const timeStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
       setJustSavedDraft(true);
@@ -5535,16 +5734,19 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
       });
     } catch (err) {
       console.error("Manual save draft failed:", err);
+      const isLocked423 = err?.response?.status === 423;
       const errMsg = err?.response?.data?.message || err?.message || 'Network error';
       setManualSaveToast({
         type: 'error',
-        message: `Failed to save draft: ${errMsg}. Please check your internet connection and retry.`,
+        message: isLocked423
+          ? (err?.response?.data?.message || 'Appraisal form is locked by the administration.')
+          : `Failed to save draft: ${errMsg}. Please check your internet connection and retry.`,
         time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       });
     } finally {
       setIsManualSaving(false);
     }
-  }, [isManualSaving, isSubmitting, workspaceByTimeline, selectedTimeline, saveLocalDraft, onWorkspaceSave, saveDraftToCloud, isPrincipal, isRegistrar]);
+  }, [isManualSaving, isSubmitting, workspaceByTimeline, selectedTimeline, saveLocalDraft, onWorkspaceSave, saveDraftToCloud, isPrincipal, isRegistrar, fetchFormFreezeState]);
 
   // Check for local or cloud draft on timeline switch / mount (prevents typing overwrites & synchronizes cloud drafts across devices)
   useEffect(() => {
@@ -5573,8 +5775,8 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
 
     const isCloudSubmitted = activeTimelineRecord && !['DRAFT', ''].includes(String(activeTimelineRecord.appraisalStatus || '').toUpperCase().trim());
     let finalData = null;
-    if (isCloudSubmitted && hasCloud) {
-      // Cloud is authoritative for submitted/locked appraisals
+    if ((isCloudSubmitted || formFreezeState.frozen) && hasCloud) {
+      // Cloud is authoritative for submitted/locked/frozen appraisals (keep localStorage draft untouched)
       finalData = cloudData;
     } else if (hasLocal && hasCloud) {
       // For in-progress drafts, merge cloud and local drafts so no work from either device is ever lost!
@@ -5641,6 +5843,7 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
       try {
         await saveDraftToCloud(true, false);
       } catch (err) {
+        if (err?.response?.status === 423) return;
         if (!isCancelled && retryCount < 3) {
           const nextRetry = (retryCount + 1) * 2000;
           console.warn(`⏳ Auto-save network hiccup, retrying in ${nextRetry}ms (attempt ${retryCount + 1}/3)...`);
@@ -7328,7 +7531,6 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
 
   const handleProceedToSectionOne = () => {
     if (isPrincipal || isRegistrar) return;
-    if (isFacultySubmissionTemporarilyBlocked) return;
     setSubmitError('');
     setSubmitSuccess('');
     if (activeTimelineRecord) {
@@ -7336,8 +7538,8 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
       setWorkspaceByTimeline((prev) => {
         const currentInMemory = prev[selectedTimeline];
         const isCloudSubmitted = !['DRAFT', ''].includes(String(activeTimelineRecord.appraisalStatus || '').toUpperCase().trim());
-        // For submitted/pending records, cloud is authoritative; for drafts, merge preserving in-memory edits
-        const merged = isCloudSubmitted
+        // For submitted/pending or admin-frozen records, cloud is authoritative; for editable drafts, merge preserving in-memory edits
+        const merged = (isCloudSubmitted || isFormFrozenForFaculty)
           ? cloudFlattened
           : (currentInMemory ? mergeSectionState(cloudFlattened, currentInMemory) : cloudFlattened);
         return {
@@ -7744,12 +7946,13 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
     mentoringColumns, selectedTimeline, isCurrentUserAided
   ]);
 
-  const handleInitiateSubmit = () => {
-    if (isFacultySubmissionTemporarilyBlocked) {
+  const handleInitiateSubmit = async () => {
+    const latestFreeze = await fetchFormFreezeState();
+    if (latestFreeze?.frozen || isFormFrozenForFaculty) {
       setSubmitModalState({
         type: 'warning',
-        title: 'Submission Temporarily Closed',
-        message: 'Annual Faculty Report submission is temporarily blocked for faculty members.',
+        title: 'Appraisal Form Locked',
+        message: latestFreeze?.message || 'Appraisal form is locked by the administration.',
         errorList: [],
       });
       return;
@@ -7797,7 +8000,6 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
   };
 
   const handleSaveAndSubmit = async () => {
-    if (isFacultySubmissionTemporarilyBlocked) return;
     const activeToken = getStoredAuthContext().token;
     const submissionEmail = (user?.email || user?.personalEmail || '').toLowerCase().trim();
     
@@ -7805,6 +8007,19 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
     const backupCurrentDraft = () => {
       localStorage.setItem(`draft_${draftUserKey}_${selectedTimeline}`, JSON.stringify(currentSectionData));
     };
+
+    const latestFreeze = await fetchFormFreezeState();
+    if (latestFreeze?.frozen || formFreezeRef.current?.frozen) {
+      backupCurrentDraft();
+      setSubmitModalState({
+        type: 'warning',
+        title: 'Appraisal Form Locked',
+        message: latestFreeze?.message || 'Appraisal form is locked by the administration.',
+        errorList: [],
+      });
+      setSubmitError('Appraisal form is locked by the administration.');
+      return;
+    }
 
     if (!activeToken) {
       backupCurrentDraft();
@@ -8081,7 +8296,22 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
       console.error("Submission catch triggered:", err);
       
       // FIREWALL INTERCEPTION: Catch 401 Unauthorized or expired pass responses
-      if (err.response?.status === 401 || err.message?.includes("token") || err.response?.data?.message?.includes("token")) {
+      if (err?.response?.status === 423) {
+        backupCurrentDraft();
+        const lockedMsg = err?.response?.data?.message || 'Appraisal form is locked by the administration.';
+        setFormFreezeState((prev) => {
+          const next = { ...prev, loaded: true, frozen: true, editable: false, message: lockedMsg };
+          formFreezeRef.current = next;
+          return next;
+        });
+        setSubmitModalState({
+          type: 'warning',
+          title: 'Appraisal Form Locked',
+          message: lockedMsg,
+          errorList: [],
+        });
+        setSubmitError(lockedMsg);
+      } else if (err.response?.status === 401 || err.message?.includes("token") || err.response?.data?.message?.includes("token")) {
         backupCurrentDraft(); // Secure the state instantly
         setSubmitModalState({
           type: 'error',
@@ -9055,6 +9285,46 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
                 <span>📄</span> Export Audit PDF
               </button>
             )}
+
+            {isIQAC && formFreezeState.canManageFreeze && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span
+                  className={`h-8 px-2.5 rounded-md border text-[11px] font-bold inline-flex items-center gap-1.5 shadow-xs ${
+                    formFreezeState.frozen
+                      ? 'bg-rose-50 text-rose-800 border-rose-300'
+                      : 'bg-emerald-50 text-emerald-800 border-emerald-300'
+                  }`}
+                >
+                  <span>{formFreezeState.frozen ? '🔒' : '🔓'}</span>
+                  <span>
+                    {formFreezeState.frozen
+                      ? 'Form: Frozen'
+                      : (formFreezeState.editableUntilFormatted
+                          ? `Form: Editable until ${formFreezeState.editableUntilFormatted}, 11:59 PM`
+                          : 'Form: Editable')}
+                  </span>
+                </span>
+                {!formFreezeState.frozen && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFreezeActionError('');
+                      setShowFreezeConfirmModal(true);
+                    }}
+                    className="h-8 px-3 bg-rose-700 hover:bg-rose-800 text-white text-[11px] font-bold rounded-md shadow-sm transition flex items-center gap-1 cursor-pointer"
+                  >
+                    Freeze
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={handleOpenUnfreezePicker}
+                  className="h-8 px-3 bg-slate-800 hover:bg-slate-900 text-white text-[11px] font-bold rounded-md shadow-sm transition flex items-center gap-1 cursor-pointer"
+                >
+                  Unfreeze
+                </button>
+              </div>
+            )}
           </div>
         </div>
 
@@ -9226,50 +9496,64 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
         {(!isPrincipal && !isRegistrar && !isReviewMode) && (() => {
           const isSubmitted = activeTimelineRecord && ['PENDING', 'APPROVED', 'RATIFIED', 'SUBMITTED', 'HOD APPROVED'].includes((activeTimelineRecord.appraisalStatus || '').toUpperCase().trim());
           return (
-            <div className="mt-4 flex flex-col sm:flex-row min-h-20 sm:items-center justify-between gap-3 rounded-lg border border-dashed border-slate-300 bg-slate-50 p-3 sm:px-4 sm:py-3">
-              <div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <p className="text-xs font-semibold text-slate-700">
-                    {`Annual Faculty Report Workspace: ${selectedTimeline}`}
-                  </p>
-                  {isCurrentUserAided && (
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-teal-50 text-teal-800 border border-teal-200">
-                      🏛️ Grant-in-Aid (Aided • Non-Marking)
-                    </span>
-                  )}
-                </div>
-                <p className="text-[11px] text-slate-500 mt-0.5">
-                  {isCurrentUserAided
-                    ? (isSubmitted
-                        ? `Submission Status: ${activeTimelineRecord.appraisalStatus || 'Submitted'} (Grant-in-Aid — Non-Marking)`
-                        : (activeTimelineRecord
-                            ? 'Draft Status: In-Progress Draft (Auto-Saved to Cloud) | Grant-in-Aid (Non-Marking)'
-                            : 'Draft Status: Not Started | Click Edit to open report sections.'))
-                    : (isSubmitted
-                        ? `Submission Status: ${activeTimelineRecord.appraisalStatus || 'Submitted'} (${activeTimelineRecord.convertedScore || 0} / 200 Marks)`
-                        : (activeTimelineRecord
-                            ? `Draft Status: In-Progress Draft (Auto-Saved to Cloud) | ${activeTimelineRecord.convertedScore || 0} / 200 Marks`
-                            : 'Draft Status: Not Started | Click Edit to open report sections.'))}
-                </p>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={handleProceedToSectionOne}
-                  disabled={isFacultySubmissionTemporarilyBlocked}
-                  title={isFacultySubmissionTemporarilyBlocked ? 'Report submission is temporarily blocked' : undefined}
-                  className={`text-xs py-1.5 px-4 rounded-md font-bold text-white shadow-sm transition flex items-center gap-1.5 disabled:opacity-60 disabled:cursor-not-allowed ${
-                    isSubmitted
-                      ? 'bg-emerald-700 hover:bg-emerald-800'
-                      : 'bg-[#4A1519] hover:bg-[#5a1c22]'
+            <>
+              {formFreezeState.loaded && (formFreezeState.frozen || formFreezeState.editableUntilFormatted) && (
+                <div
+                  className={`mt-4 rounded-lg border px-3.5 py-2.5 text-xs font-semibold flex items-center gap-2 ${
+                    formFreezeState.frozen
+                      ? 'bg-rose-50 border-rose-300 text-rose-900'
+                      : 'bg-amber-50 border-amber-300 text-amber-950'
                   }`}
                 >
-                  {isFacultySubmissionTemporarilyBlocked
-                    ? '🔒 Submission Closed'
-                    : (isSubmitted ? '👁️ View Report' : '✏️ Edit')}
-                </button>
+                  <span>{formFreezeState.frozen ? '🔒' : '🗓️'}</span>
+                  <span>
+                    {formFreezeState.frozen
+                      ? 'The appraisal form is locked by the administration. You can view your entries but cannot edit or submit.'
+                      : `Appraisal form will be editable until ${formFreezeState.editableUntilFormatted}, 11:59 PM.`}
+                  </span>
+                </div>
+              )}
+              <div className="mt-4 flex flex-col sm:flex-row min-h-20 sm:items-center justify-between gap-3 rounded-lg border border-dashed border-slate-300 bg-slate-50 p-3 sm:px-4 sm:py-3">
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="text-xs font-semibold text-slate-700">
+                      {`Annual Faculty Report Workspace: ${selectedTimeline}`}
+                    </p>
+                    {isCurrentUserAided && (
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-teal-50 text-teal-800 border border-teal-200">
+                        🏛️ Grant-in-Aid (Aided • Non-Marking)
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    {isCurrentUserAided
+                      ? (isSubmitted
+                          ? `Submission Status: ${activeTimelineRecord.appraisalStatus || 'Submitted'} (Grant-in-Aid — Non-Marking)`
+                          : (activeTimelineRecord
+                              ? 'Draft Status: In-Progress Draft (Auto-Saved to Cloud) | Grant-in-Aid (Non-Marking)'
+                              : 'Draft Status: Not Started | Click Edit to open report sections.'))
+                      : (isSubmitted
+                          ? `Submission Status: ${activeTimelineRecord.appraisalStatus || 'Submitted'} (${activeTimelineRecord.convertedScore || 0} / 200 Marks)`
+                          : (activeTimelineRecord
+                              ? `Draft Status: In-Progress Draft (Auto-Saved to Cloud) | ${activeTimelineRecord.convertedScore || 0} / 200 Marks`
+                              : 'Draft Status: Not Started | Click Edit to open report sections.'))}
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleProceedToSectionOne}
+                    className={`text-xs py-1.5 px-4 rounded-md font-bold text-white shadow-sm transition flex items-center gap-1.5 ${
+                      (isSubmitted || isFormFrozenForFaculty)
+                        ? 'bg-emerald-700 hover:bg-emerald-800'
+                        : 'bg-[#4A1519] hover:bg-[#5a1c22]'
+                    }`}
+                  >
+                    {(isSubmitted || isFormFrozenForFaculty) ? '👁️ View Report' : '✏️ Edit'}
+                  </button>
+                </div>
               </div>
-            </div>
+            </>
           );
         })()}
       </div>
@@ -10832,9 +11116,8 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
                               <span>📊</span> Excel
                             </button>
                             <button
-                              disabled={isFacultySubmissionTemporarilyBlocked}
+                              type="button"
                               onClick={() => {
-                                if (isFacultySubmissionTemporarilyBlocked) return;
                                 setWorkspaceByTimeline((prev) => ({
                                   ...prev,
                                   [row.timeline]: flattenAppraisalRecord(row),
@@ -10842,9 +11125,9 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
                                 setSelectedTimeline(row.timeline);
                                 setActiveView('section1');
                               }}
-                              className="text-[10.5px] py-1 px-2.5 bg-[#4A1519] hover:bg-[#3B1013] text-white font-medium rounded shadow-xs transition-all disabled:opacity-60 disabled:cursor-not-allowed"
+                              className="text-[10.5px] py-1 px-2.5 bg-[#4A1519] hover:bg-[#3B1013] text-white font-medium rounded shadow-xs transition-all"
                             >
-                              {['PENDING', 'APPROVED', 'RATIFIED', 'SUBMITTED', 'HOD APPROVED'].includes((row.appraisalStatus || '').toUpperCase().trim()) ? '👁️ View Submission' : '✏️ Edit Draft'}
+                              {(['PENDING', 'APPROVED', 'RATIFIED', 'SUBMITTED', 'HOD APPROVED'].includes((row.appraisalStatus || '').toUpperCase().trim()) || isFormFrozenForFaculty) ? '👁️ View Submission' : '✏️ Edit Draft'}
                             </button>
                           </div>
                         </td>
@@ -10925,6 +11208,16 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
     >
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_280px] 2xl:grid-cols-[minmax(0,1fr)_300px] xl:items-start">
       <div className="space-y-3 min-w-0 pb-36 sm:pb-32">
+        {isFormFrozenForFaculty && (
+          <div className="rounded-xl border border-rose-300 bg-rose-50 px-4 py-3 text-xs font-semibold text-rose-900 flex items-center gap-2.5 shadow-xs print-hidden">
+            <span className="px-2 py-0.5 rounded bg-rose-700 text-white text-[10px] font-black uppercase tracking-wider shrink-0">
+              Locked
+            </span>
+            <span>
+              The appraisal form is locked by the administration. You can view your entries and download PDF, but cannot edit or submit.
+            </span>
+          </div>
+        )}
         <div className="rounded-xl border border-slate-200 bg-white p-3 shadow-sm shadow-black/5">
           {/* Title row + export buttons */}
           <div className="flex flex-wrap items-start justify-between gap-2">
@@ -12423,29 +12716,27 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
         <button
           type="button"
           onClick={handleManualSaveDraft}
-          disabled={isManualSaving || isSubmitting}
+          disabled={!isEditable || isManualSaving || isSubmitting}
           className={`inline-flex items-center gap-1 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl text-[11px] sm:text-xs font-black transition-all shadow-md cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed shrink-0 ${
             justSavedDraft
               ? 'bg-emerald-600 text-white hover:bg-emerald-700'
               : 'border border-slate-300 bg-white text-slate-800 hover:bg-slate-50 active:scale-95'
           }`}
-          title="Immediately save current progress to cloud database"
+          title={!isEditable ? 'Form is locked / read-only' : 'Immediately save current progress to cloud database'}
         >
           <span>{isManualSaving ? '⏳' : justSavedDraft ? '✓' : '💾'}</span>
           <span>{isManualSaving ? 'Saving...' : justSavedDraft ? 'Saved!' : 'Save Draft'}</span>
         </button>
-        {isEditable && (
-          <button
-            type="button"
-            onClick={handleInitiateSubmit}
-            disabled={isSubmitting}
-            className="inline-flex items-center gap-1 px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-xl text-[11px] sm:text-xs font-black bg-[#4A1519] hover:bg-[#3B1013] text-white transition-all shadow-md cursor-pointer disabled:opacity-60 active:scale-95 shrink-0"
-            title={isCurrentUserRegistrarPersonal ? 'Formally submit completed report to Principal' : isCurrentUserHodPersonal ? 'Formally submit completed HOD report directly to IQAC & Principal' : 'Formally submit completed report to HOD'}
-          >
-            <span>📤</span>
-            <span>{isCurrentUserRegistrarPersonal ? 'Submit to Principal' : isCurrentUserHodPersonal ? 'Submit to IQAC' : 'Submit to HOD'}</span>
-          </button>
-        )}
+        <button
+          type="button"
+          onClick={handleInitiateSubmit}
+          disabled={!isEditable || isSubmitting}
+          className="inline-flex items-center gap-1 px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-xl text-[11px] sm:text-xs font-black bg-[#4A1519] hover:bg-[#3B1013] text-white transition-all shadow-md cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed active:scale-95 shrink-0"
+          title={!isEditable ? 'Form is locked / read-only' : (isCurrentUserRegistrarPersonal ? 'Formally submit completed report to Principal' : isCurrentUserHodPersonal ? 'Formally submit completed HOD report directly to IQAC & Principal' : 'Formally submit completed report to HOD')}
+        >
+          <span>📤</span>
+          <span>{isCurrentUserRegistrarPersonal ? 'Submit to Principal' : isCurrentUserHodPersonal ? 'Submit to IQAC' : 'Submit to HOD'}</span>
+        </button>
       </div>
     </div>
   </AppraisalFormContext.Provider>
@@ -13096,6 +13387,195 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
       bannerSrc={tceBanner}
       isAided={printRecordState ? Boolean(printRecordState.isAided || isNonMarkableAppraisal(printRecordState.record, printRecordState.user)) : isCurrentUserAided}
     />
+
+    {/* Freeze Confirmation Modal (Allowed Admins Only) */}
+    {showFreezeConfirmModal && formFreezeState.canManageFreeze && (
+      <div className="fixed inset-0 z-[110] flex items-center justify-center bg-black/60 backdrop-blur-xs p-3 sm:p-4 animate-in fade-in duration-150">
+        <div className="w-full max-w-md bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden">
+          <div className="px-5 py-4 border-b border-slate-200 flex items-center gap-2.5">
+            <span className="text-lg">🔒</span>
+            <h3 className="text-sm font-bold text-slate-900">Freeze Appraisal Form</h3>
+          </div>
+          <div className="p-5 space-y-3">
+            <p className="text-xs text-slate-700 leading-relaxed font-medium">
+              Freeze the appraisal form? No faculty will be able to edit or submit until you unfreeze it.
+            </p>
+            {freezeActionError && (
+              <p className="text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2 font-medium">
+                {freezeActionError}
+              </p>
+            )}
+          </div>
+          <div className="px-5 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2.5">
+            <button
+              type="button"
+              disabled={isFreezeActionSubmitting}
+              onClick={() => setShowFreezeConfirmModal(false)}
+              className="px-4 py-1.5 rounded-xl text-xs font-semibold text-slate-700 border border-slate-300 hover:bg-slate-100 transition cursor-pointer disabled:opacity-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={isFreezeActionSubmitting}
+              onClick={handleConfirmFreezeForm}
+              className="px-4 py-1.5 rounded-xl text-xs font-bold text-white bg-rose-700 hover:bg-rose-800 transition shadow-sm cursor-pointer disabled:opacity-50"
+            >
+              {isFreezeActionSubmitting ? 'Freezing...' : 'Freeze'}
+            </button>
+          </div>
+        </div>
+      </div>
+    )}
+
+    {/* Unfreeze Academic-Year Calendar Picker Modal (Allowed Admins Only) */}
+    {showUnfreezeModal && formFreezeState.canManageFreeze && (() => {
+      const currentMonthObj = unfreezeAcademicMonths[unfreezeCalendarMonthIdx] || unfreezeAcademicMonths[0];
+      const mYear = currentMonthObj.year;
+      const mMonth = currentMonthObj.month;
+      const firstWeekday = new Date(Date.UTC(mYear, mMonth - 1, 1)).getUTCDay();
+      const daysInMonth = new Date(Date.UTC(mYear, mMonth, 0)).getUTCDate();
+      const dayCells = [];
+      for (let b = 0; b < firstWeekday; b++) dayCells.push(null);
+      for (let d = 1; d <= daysInMonth; d++) {
+        const iso = `${mYear}-${String(mMonth).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+        dayCells.push({ day: d, iso });
+      }
+      const todayIso = unfreezeAcademicBounds.todayIso;
+      const minIso = unfreezeAcademicBounds.minDate;
+      const maxIso = unfreezeAcademicBounds.maxDate;
+      const formattedSelected = formatIsoToDdMonYyyy(unfreezeSelectedDate);
+      const isSelectionValid = Boolean(
+        unfreezeSelectedDate &&
+        unfreezeSelectedDate >= todayIso &&
+        unfreezeSelectedDate >= minIso &&
+        unfreezeSelectedDate <= maxIso
+      );
+
+      return (
+        <div className="fixed inset-0 z-[110] flex items-center justify-center bg-black/60 backdrop-blur-xs p-3 sm:p-4 animate-in fade-in duration-150">
+          <div className="w-full max-w-sm bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <span className="text-base">🗓️</span>
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">Unfreeze Appraisal Form</h3>
+                  <p className="text-[10.5px] text-slate-500 font-medium">
+                    Active Academic Year: 01 Jul {unfreezeAcademicBounds.startYear} – 30 Jun {unfreezeAcademicBounds.endYear}
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <div className="p-4 space-y-3">
+              {/* Month Switcher Restricted Strictly to Active Academic Year (1 Jul - 30 Jun) */}
+              <div className="flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  disabled={unfreezeCalendarMonthIdx <= 0}
+                  onClick={() => setUnfreezeCalendarMonthIdx((idx) => Math.max(0, idx - 1))}
+                  className="h-7 w-7 rounded-md border border-slate-300 text-xs font-bold text-slate-700 hover:bg-slate-100 disabled:opacity-35 disabled:cursor-not-allowed flex items-center justify-center cursor-pointer"
+                  aria-label="Previous month"
+                >
+                  ‹
+                </button>
+                <select
+                  value={unfreezeCalendarMonthIdx}
+                  onChange={(e) => setUnfreezeCalendarMonthIdx(Number(e.target.value))}
+                  className="h-7 px-2.5 rounded-md border border-slate-300 bg-white text-xs font-bold text-[#4A1519] outline-none focus:border-[#4A1519]"
+                >
+                  {unfreezeAcademicMonths.map((mo) => (
+                    <option key={mo.idx} value={mo.idx}>
+                      {mo.label}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  disabled={unfreezeCalendarMonthIdx >= unfreezeAcademicMonths.length - 1}
+                  onClick={() => setUnfreezeCalendarMonthIdx((idx) => Math.min(unfreezeAcademicMonths.length - 1, idx + 1))}
+                  className="h-7 w-7 rounded-md border border-slate-300 text-xs font-bold text-slate-700 hover:bg-slate-100 disabled:opacity-35 disabled:cursor-not-allowed flex items-center justify-center cursor-pointer"
+                  aria-label="Next month"
+                >
+                  ›
+                </button>
+              </div>
+
+              {/* 7-Column Calendar Grid */}
+              <div className="border border-slate-200 rounded-xl p-2.5 bg-slate-50/60">
+                <div className="grid grid-cols-7 text-center text-[10px] font-bold uppercase text-slate-500 mb-1.5">
+                  {['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'].map((wd) => (
+                    <span key={wd}>{wd}</span>
+                  ))}
+                </div>
+                <div className="grid grid-cols-7 gap-1">
+                  {dayCells.map((cell, cIdx) => {
+                    if (!cell) {
+                      return <div key={`empty-${cIdx}`} className="h-8" />;
+                    }
+                    const isDisabled = cell.iso < todayIso || cell.iso < minIso || cell.iso > maxIso;
+                    const isSelected = cell.iso === unfreezeSelectedDate;
+                    const isToday = cell.iso === todayIso;
+                    return (
+                      <button
+                        key={cell.iso}
+                        type="button"
+                        disabled={isDisabled}
+                        onClick={() => {
+                          if (!isDisabled) setUnfreezeSelectedDate(cell.iso);
+                        }}
+                        className={`h-8 rounded-lg text-xs font-semibold transition flex items-center justify-center ${
+                          isDisabled
+                            ? 'text-slate-300 bg-transparent cursor-not-allowed line-through'
+                            : isSelected
+                              ? 'bg-[#4A1519] text-white font-bold shadow-sm cursor-pointer'
+                              : isToday
+                                ? 'bg-amber-50 text-[#4A1519] border border-[#4A1519]/40 hover:bg-[#4A1519]/10 cursor-pointer'
+                                : 'text-slate-800 hover:bg-slate-200/70 cursor-pointer'
+                        }`}
+                      >
+                        {cell.day}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <p className="text-xs text-slate-700 font-medium bg-amber-50/80 border border-amber-200 rounded-lg px-3 py-2">
+                {formattedSelected
+                  ? `Form will be editable for all faculty until ${formattedSelected}, 11:59 PM.`
+                  : 'Select a valid date to unfreeze the form.'}
+              </p>
+
+              {freezeActionError && (
+                <p className="text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2 font-medium">
+                  {freezeActionError}
+                </p>
+              )}
+            </div>
+
+            <div className="px-5 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2.5">
+              <button
+                type="button"
+                disabled={isFreezeActionSubmitting}
+                onClick={() => setShowUnfreezeModal(false)}
+                className="px-4 py-1.5 rounded-xl text-xs font-semibold text-slate-700 border border-slate-300 hover:bg-slate-100 transition cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={!isSelectionValid || isFreezeActionSubmitting}
+                onClick={handleConfirmUnfreezeForm}
+                className="px-4 py-1.5 rounded-xl text-xs font-bold text-white bg-[#4A1519] hover:bg-[#3B1013] transition shadow-sm cursor-pointer disabled:opacity-50"
+              >
+                {isFreezeActionSubmitting ? 'Unfreezing...' : 'Unfreeze'}
+              </button>
+            </div>
+          </div>
+        </div>
+      );
+    })()}
 
     {/* Inactivity Session Timeout Warning Modal (Active at 13 mins of continuous idle time) */}
     {showInactivityWarning && (

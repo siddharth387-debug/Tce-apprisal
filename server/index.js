@@ -486,6 +486,124 @@ const UserSessionSchema = new mongoose.Schema({
 UserSessionSchema.index({ email: 1, isActive: 1, lastActivity: -1 });
 const UserSession = mongoose.model('UserSession', UserSessionSchema);
 
+// ── Global Appraisal Form Freeze Settings schema & helpers ───────────────────
+const FormFreezeHistoryEntrySchema = new mongoose.Schema({
+  action: { type: String, enum: ['freeze', 'unfreeze'], required: true },
+  by: { type: String, required: true },
+  at: { type: Date, default: Date.now },
+  selectedDate: { type: String, default: null },
+  editableUntil: { type: Date, default: null },
+}, { _id: false });
+
+const SystemSettingSchema = new mongoose.Schema({
+  key: { type: String, required: true, unique: true, index: true },
+  isFrozen: { type: Boolean, default: false },
+  editableUntil: { type: Date, default: null },
+  changedBy: { type: String, default: null },
+  changedAt: { type: Date, default: null },
+  history: { type: [FormFreezeHistoryEntrySchema], default: [] },
+}, { timestamps: true });
+
+const SystemSetting = mongoose.model('SystemSetting', SystemSettingSchema);
+
+const DEFAULT_FORM_FREEZE_ADMINS = 'headiqac@tce.edu,siddharthk@student.tce.edu';
+const FORM_LOCKED_ADMIN_MESSAGE = 'Appraisal form is locked by the administration.';
+const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
+const MONTH_SHORT_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+function getFormFreezeAdminSet() {
+  const raw = (process.env.FORM_FREEZE_ADMINS !== undefined && String(process.env.FORM_FREEZE_ADMINS).trim() !== '')
+    ? String(process.env.FORM_FREEZE_ADMINS)
+    : DEFAULT_FORM_FREEZE_ADMINS;
+  return new Set(
+    raw
+      .split(',')
+      .map((email) => email.trim().toLowerCase())
+      .filter(Boolean)
+  );
+}
+
+function canUserManageFormFreeze(verifiedJwtEmail) {
+  const clean = String(verifiedJwtEmail || '').trim().toLowerCase();
+  if (!clean) return false;
+  return getFormFreezeAdminSet().has(clean);
+}
+
+function getIstDateParts(ms = Date.now()) {
+  const d = new Date(ms + IST_OFFSET_MS);
+  const year = d.getUTCFullYear();
+  const month = d.getUTCMonth() + 1;
+  const day = d.getUTCDate();
+  const isoDate = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+  return { year, month, day, isoDate };
+}
+
+function formatIstDisplayDateFromMs(ms) {
+  const { year, month, day } = getIstDateParts(ms);
+  return `${String(day).padStart(2, '0')} ${MONTH_SHORT_NAMES[month - 1]} ${year}`;
+}
+
+function getActiveAcademicYearWindowIst(requestedPeriod = '', nowMs = Date.now()) {
+  const { year: istYear, month: istMonth, isoDate: todayIso } = getIstDateParts(nowMs);
+  const calStartYear = istMonth >= 7 ? istYear : istYear - 1;
+  let startYear = calStartYear;
+
+  const periodMatch = String(requestedPeriod || '').trim().match(/^(\d{4})\s*-\s*(\d{4})$/);
+  if (periodMatch) {
+    const pStart = parseInt(periodMatch[1], 10);
+    const pEnd = parseInt(periodMatch[2], 10);
+    if (pEnd === pStart + 1 && `${pEnd}-06-30` >= todayIso) {
+      startYear = pStart;
+    }
+  }
+
+  const endYear = startYear + 1;
+  const minDate = `${startYear}-07-01`;
+  const maxDate = `${endYear}-06-30`;
+  return {
+    academicYear: `${startYear}-${endYear}`,
+    startYear,
+    endYear,
+    minDate,
+    maxDate,
+    todayIso,
+  };
+}
+
+function evaluateFormFreezeDoc(settingDoc, nowMs = Date.now(), verifiedEmail = '', requestedPeriod = '') {
+  const rawUntil = settingDoc?.editableUntil ? new Date(settingDoc.editableUntil) : null;
+  const hasValidUntil = Boolean(rawUntil && !isNaN(rawUntil.getTime()));
+  const explicitFrozen = Boolean(settingDoc?.isFrozen);
+  const deadlineExpired = Boolean(hasValidUntil && nowMs > rawUntil.getTime());
+  const frozen = explicitFrozen || deadlineExpired;
+  const editable = !frozen;
+  const editableUntilFormatted = hasValidUntil ? formatIstDisplayDateFromMs(rawUntil.getTime()) : null;
+
+  let message = 'Appraisal form is open for editing.';
+  if (frozen) {
+    message = FORM_LOCKED_ADMIN_MESSAGE;
+  } else if (editableUntilFormatted) {
+    message = `Appraisal form will be editable until ${editableUntilFormatted}, 11:59 PM.`;
+  }
+
+  return {
+    frozen,
+    editable,
+    editableUntil: hasValidUntil ? rawUntil.toISOString() : null,
+    editableUntilFormatted,
+    message,
+    changedBy: settingDoc?.changedBy || null,
+    changedAt: settingDoc?.changedAt ? new Date(settingDoc.changedAt).toISOString() : null,
+    canManageFreeze: canUserManageFormFreeze(verifiedEmail),
+    academicWindow: getActiveAcademicYearWindowIst(requestedPeriod, nowMs),
+  };
+}
+
+async function getComputedFormFreezeState(verifiedEmail = '', requestedPeriod = '', nowMs = Date.now()) {
+  const settingDoc = await SystemSetting.findOne({ key: 'formFreeze' }).lean();
+  return evaluateFormFreezeDoc(settingDoc, nowMs, verifiedEmail, requestedPeriod);
+}
+
 // ── Appraisal schema & model ─────────────────────────────────────────────────
 const AppraisalSchema = new mongoose.Schema({
   timeline: { type: String, required: true },
@@ -1005,6 +1123,145 @@ app.post('/api/auth/logout', authenticateToken, async (req, res) => {
     return res.status(200).json({ success: true, message: 'Signed out successfully.' });
   } catch (err) {
     return res.status(200).json({ success: true });
+  }
+});
+
+// ── Global Appraisal Form Freeze / Unfreeze Endpoints ────────────────────────
+app.get(['/api/form-freeze', '/form-freeze'], authenticateToken, async (req, res) => {
+  try {
+    const verifiedEmail = String(req.user?.email || '').trim().toLowerCase();
+    const requestedPeriod = String(req.query?.timeline || '').trim();
+    const state = await getComputedFormFreezeState(verifiedEmail, requestedPeriod);
+    res.set('Cache-Control', 'no-store');
+    return res.status(200).json(state);
+  } catch (err) {
+    console.error('Failed to read form freeze state:', err.message);
+    return res.status(500).json({ message: 'Failed to read form freeze state.' });
+  }
+});
+
+app.post(['/api/form-freeze/freeze', '/form-freeze/freeze'], authenticateToken, async (req, res) => {
+  try {
+    const verifiedEmail = String(req.user?.email || '').trim().toLowerCase();
+    if (!canUserManageFormFreeze(verifiedEmail)) {
+      return res.status(403).json({
+        success: false,
+        message: 'Forbidden: You are not authorized to freeze or unfreeze the appraisal form.',
+      });
+    }
+
+    const now = new Date();
+    const updatedDoc = await SystemSetting.findOneAndUpdate(
+      { key: 'formFreeze' },
+      {
+        $set: {
+          isFrozen: true,
+          editableUntil: null,
+          changedBy: verifiedEmail,
+          changedAt: now,
+        },
+        $push: {
+          history: {
+            $each: [{
+              action: 'freeze',
+              by: verifiedEmail,
+              at: now,
+              selectedDate: null,
+              editableUntil: null,
+            }],
+            $slice: -30,
+          },
+        },
+      },
+      { upsert: true, new: true }
+    ).lean();
+
+    const state = evaluateFormFreezeDoc(updatedDoc, Date.now(), verifiedEmail, String(req.body?.timeline || ''));
+    return res.status(200).json({ success: true, ...state });
+  } catch (err) {
+    console.error('Failed to freeze appraisal form:', err.message);
+    return res.status(500).json({ success: false, message: 'Failed to freeze appraisal form.' });
+  }
+});
+
+app.post(['/api/form-freeze/unfreeze', '/form-freeze/unfreeze'], authenticateToken, async (req, res) => {
+  try {
+    const verifiedEmail = String(req.user?.email || '').trim().toLowerCase();
+    if (!canUserManageFormFreeze(verifiedEmail)) {
+      return res.status(403).json({
+        success: false,
+        message: 'Forbidden: You are not authorized to freeze or unfreeze the appraisal form.',
+      });
+    }
+
+    const rawDate = String(req.body?.date || '').trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(rawDate)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid date format. Expected YYYY-MM-DD.',
+      });
+    }
+
+    const [y, m, d] = rawDate.split('-').map(Number);
+    const checkUtc = new Date(Date.UTC(y, m - 1, d));
+    if (
+      checkUtc.getUTCFullYear() !== y ||
+      checkUtc.getUTCMonth() + 1 !== m ||
+      checkUtc.getUTCDate() !== d
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid calendar date.',
+      });
+    }
+
+    const requestedPeriod = String(req.body?.timeline || '').trim();
+    const windowInfo = getActiveAcademicYearWindowIst(requestedPeriod);
+    if (rawDate < windowInfo.todayIso) {
+      return res.status(400).json({
+        success: false,
+        message: `Selected date must be today (${windowInfo.todayIso}) or later.`,
+      });
+    }
+    if (rawDate < windowInfo.minDate || rawDate > windowInfo.maxDate) {
+      return res.status(400).json({
+        success: false,
+        message: `Selected date must be within the active academic year (${windowInfo.minDate} to ${windowInfo.maxDate}).`,
+      });
+    }
+
+    const editableUntil = new Date(`${rawDate}T23:59:59.999+05:30`);
+    const now = new Date();
+    const updatedDoc = await SystemSetting.findOneAndUpdate(
+      { key: 'formFreeze' },
+      {
+        $set: {
+          isFrozen: false,
+          editableUntil,
+          changedBy: verifiedEmail,
+          changedAt: now,
+        },
+        $push: {
+          history: {
+            $each: [{
+              action: 'unfreeze',
+              by: verifiedEmail,
+              at: now,
+              selectedDate: rawDate,
+              editableUntil,
+            }],
+            $slice: -30,
+          },
+        },
+      },
+      { upsert: true, new: true }
+    ).lean();
+
+    const state = evaluateFormFreezeDoc(updatedDoc, Date.now(), verifiedEmail, requestedPeriod);
+    return res.status(200).json({ success: true, ...state });
+  } catch (err) {
+    console.error('Failed to unfreeze appraisal form:', err.message);
+    return res.status(500).json({ success: false, message: 'Failed to unfreeze appraisal form.' });
   }
 });
 
@@ -1772,6 +2029,16 @@ app.post('/api/appraisals', authenticateToken, async (req, res) => {
     // the client-supplied body field to prevent email spoofing.
     const verifiedEmail = req.user.email.toLowerCase().trim();
     const userRole = (req.user?.role || '').toUpperCase().trim();
+
+    // Global Form Freeze Guard: block all faculty create / edit / auto-save / submit calls with HTTP 423
+    const currentFreezeState = await getComputedFormFreezeState(verifiedEmail);
+    if (currentFreezeState.frozen) {
+      return res.status(423).json({
+        success: false,
+        frozen: true,
+        message: FORM_LOCKED_ADMIN_MESSAGE,
+      });
+    }
 
     // Institutional Governance Guard: Principal and official generic role accounts never submit self-appraisals
     if (userRole === 'PRINCIPAL' || isPrincipalEmail(verifiedEmail)) {
@@ -3497,6 +3764,17 @@ app.post(['/api/appraisals/revert-to-draft', '/appraisals/revert-to-draft'], aut
       });
     }
 
+    if (!isLeadership) {
+      const currentFreezeState = await getComputedFormFreezeState(callerEmail);
+      if (currentFreezeState.frozen) {
+        return res.status(423).json({
+          success: false,
+          frozen: true,
+          message: FORM_LOCKED_ADMIN_MESSAGE,
+        });
+      }
+    }
+
     const updateFields = {
       appraisalStatus: 'Draft',
       isSubmitted: false,
@@ -3759,6 +4037,14 @@ app.post(['/api/appraisals/delete', '/delete'], authenticateToken, async (req, r
 
     // If not admin/registrar, verify that caller is the owner of this appraisal
     if (!isRegistrarOrAdmin) {
+      const currentFreezeState = await getComputedFormFreezeState(callerEmail);
+      if (currentFreezeState.frozen) {
+        return res.status(423).json({
+          success: false,
+          frozen: true,
+          message: FORM_LOCKED_ADMIN_MESSAGE,
+        });
+      }
       const allAppraisals = await Appraisal.find({});
       const targetRecord = findAppraisalRecordInDb(allAppraisals, id);
       const isOwner = targetRecord && ((targetRecord.email && targetRecord.email.toLowerCase() === callerEmail) ||
