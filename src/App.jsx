@@ -3272,7 +3272,7 @@ const LandingPage = React.memo(function LandingPage({
 
 // Read-only drill-down view of a submitted appraisal record.
 // When hodControls is provided, a feedback textarea and action buttons render at the bottom.
-function DetailedReviewView({ appraisal, onClose, hodControls, principalControls, iqacControls, onExportPDF, isHodView, isIqacView }) {
+function DetailedReviewView({ appraisal, onClose, hodControls, principalControls, iqacControls, onExportPDF, isHodView, isIqacView, canViewAidedMarks = false }) {
   if (!appraisal) return null;
   const facultyName = appraisal.facultyName || appraisal.name || "Faculty Member";
   const facultyEmail = appraisal.facultyEmail || appraisal.email || "";
@@ -3349,8 +3349,60 @@ function DetailedReviewView({ appraisal, onClose, hodControls, principalControls
   // Active HoD Scores map (either being edited in hodControls or saved on appraisal)
   const activeHodScores = (hodControls ? hodControls.subsectionScores : appraisal.hodSubsectionScores) || {};
   const effectiveScoreObj = computeEffectiveScores(fullData, activeHodScores, appraisal.department || fullData.department);
-  const scoreObj = effectiveScoreObj;
   const activeMaxMarks = effectiveScoreObj.isArch ? SUBSECTION_MAX_MARKS_ARCH : SUBSECTION_MAX_MARKS;
+
+  const [showAidedMarks, setShowAidedMarks] = useState(false);
+  const [aidedServerScores, setAidedServerScores] = useState(null);
+  const [isLoadingAidedMarks, setIsLoadingAidedMarks] = useState(false);
+  const [aidedMarksError, setAidedMarksError] = useState('');
+
+  const appraisalIdentityKey = String(appraisal?._id || appraisal?.id || `${facultyEmail}_${appraisal?.timeline || ''}`);
+  useEffect(() => {
+    setShowAidedMarks(false);
+    setAidedServerScores(null);
+    setIsLoadingAidedMarks(false);
+    setAidedMarksError('');
+  }, [appraisalIdentityKey]);
+
+  const handleToggleAidedMarks = async () => {
+    if (showAidedMarks) {
+      setShowAidedMarks(false);
+      return;
+    }
+    if (aidedServerScores) {
+      setShowAidedMarks(true);
+      return;
+    }
+    const activeToken = getAuthToken();
+    const targetId = appraisal?._id || appraisal?.id || `${facultyEmail}-${appraisal?.timeline || ''}`;
+    if (!activeToken || !targetId || isLoadingAidedMarks) return;
+    setIsLoadingAidedMarks(true);
+    setAidedMarksError('');
+    try {
+      const resp = await axios.get(
+        `${API_BASE_URL}/appraisals/${encodeURIComponent(targetId)}/aided-marks?email=${encodeURIComponent(facultyEmail)}&timeline=${encodeURIComponent(appraisal?.timeline || '')}&_ts=${Date.now()}`,
+        {
+          withCredentials: true,
+          headers: { Authorization: `Bearer ${activeToken}`, 'Cache-Control': 'no-cache' },
+        }
+      );
+      if (resp?.data?.scores) {
+        setAidedServerScores(resp.data.scores);
+        setShowAidedMarks(true);
+      } else {
+        setAidedMarksError('Unable to load marks.');
+      }
+    } catch (err) {
+      setAidedMarksError(err?.response?.data?.message || 'Unable to load marks.');
+    } finally {
+      setIsLoadingAidedMarks(false);
+    }
+  };
+
+  const canRevealAidedMarks = Boolean(isAidedRecord && canViewAidedMarks);
+  const showMarksInView = !isAidedRecord || Boolean(canRevealAidedMarks && showAidedMarks && aidedServerScores);
+  const displayScoreObj = isAidedRecord ? (aidedServerScores || { autoMap: {}, effectiveMap: {} }) : effectiveScoreObj;
+  const scoreObj = displayScoreObj;
 
   const [expandedSections, setExpandedSections] = useState({});
   const toggleSection = (secKey) => {
@@ -3766,8 +3818,8 @@ function DetailedReviewView({ appraisal, onClose, hodControls, principalControls
     return groups.map(({ label, rows, fields }) => {
       const subKey = label.split(' ')[0];
       const maxMark = activeMaxMarks[subKey] || 10;
-      const autoScore = effectiveScoreObj.autoMap[subKey] ?? 0;
-      const effScore = effectiveScoreObj.effectiveMap[subKey] ?? autoScore;
+      const autoScore = displayScoreObj.autoMap?.[subKey] ?? 0;
+      const effScore = displayScoreObj.effectiveMap?.[subKey] ?? autoScore;
       const hasRowMarks = !isIqacView && !isAidedRecord && ['2.1', '2.4', '2.5', '2.7', '2.8'].includes(subKey);
       return (
         <div key={label} className="rounded-lg border border-slate-100 bg-slate-50 p-2.5 mb-2">
@@ -3775,7 +3827,7 @@ function DetailedReviewView({ appraisal, onClose, hodControls, principalControls
             <p className="text-[11px] font-bold uppercase tracking-wider text-slate-600">
               {label}
             </p>
-            {isIqacView && !isAidedRecord && (
+            {isIqacView && showMarksInView && (
               <span className="text-xs font-bold text-[#4A1519]">
                 Score: <span className="font-black">{effScore} / {maxMark}</span>
               </span>
@@ -3891,25 +3943,25 @@ function DetailedReviewView({ appraisal, onClose, hodControls, principalControls
           <p className="mt-0.5 text-sm font-bold text-slate-800">
             {facultyName} <span className="text-xs font-normal text-slate-500">({facultyEmail})</span>
           </p>
-          {!isAidedRecord && (
+          {showMarksInView && (
           <div className="mt-1.5 flex flex-wrap items-center gap-2 sm:gap-3">
             {isIqacView ? (
               <div className="bg-[#4A1519]/10 px-2.5 py-1 rounded text-xs font-bold text-[#4A1519]">
-                Final Score: <span className="font-black text-sm">{effectiveScoreObj.grandTotal} / 200</span>
+                Final Score: <span className="font-black text-sm">{displayScoreObj.grandTotal ?? 0} / 200</span>
               </div>
             ) : isHodDraftViewOnly ? (
               <div className="bg-slate-100 px-2.5 py-1 rounded text-xs font-semibold text-slate-700">
-                Automated Score: <span className="font-bold text-slate-900">{effectiveScoreObj.autoGrandTotal} / 200</span>
+                Automated Score: <span className="font-bold text-slate-900">{displayScoreObj.autoGrandTotal ?? 0} / 200</span>
               </div>
             ) : (
               <>
                 <div className="bg-slate-100 px-2.5 py-1 rounded text-xs font-semibold text-slate-700">
-                  Automated Score: <span className="font-bold text-slate-900">{effectiveScoreObj.autoGrandTotal} / 200</span>
+                  Automated Score: <span className="font-bold text-slate-900">{displayScoreObj.autoGrandTotal ?? 0} / 200</span>
                 </div>
                 <div className="bg-[#4A1519]/10 px-2.5 py-1 rounded text-xs font-bold text-[#4A1519]">
-                  HoD Final Evaluated Score: <span className="font-black text-sm">{effectiveScoreObj.grandTotal} / 200</span>
+                  HoD Final Evaluated Score: <span className="font-black text-sm">{displayScoreObj.grandTotal ?? 0} / 200</span>
                 </div>
-                {!isHodView && effectiveScoreObj.hasAdjustments && (
+                {!isHodView && displayScoreObj.hasAdjustments && (
                   <span className="text-[10px] font-bold bg-amber-100 text-amber-900 border border-amber-300 px-2 py-0.5 rounded-full">
                     ⚡ Overrides Applied
                   </span>
@@ -3917,6 +3969,9 @@ function DetailedReviewView({ appraisal, onClose, hodControls, principalControls
               </>
             )}
           </div>
+          )}
+          {canRevealAidedMarks && aidedMarksError && (
+            <p className="mt-1 text-xs font-semibold text-red-700">{aidedMarksError}</p>
           )}
           {appraisal.iqacAuditRemarks && (
             <div className="mt-2 text-xs font-semibold text-blue-900 bg-blue-50 border border-blue-200 px-3 py-1.5 rounded-lg flex items-center gap-1.5">
@@ -3926,6 +3981,21 @@ function DetailedReviewView({ appraisal, onClose, hodControls, principalControls
           )}
         </div>
         <div className="flex flex-wrap items-center gap-1.5 self-start">
+          {canRevealAidedMarks && (
+            <button
+              type="button"
+              onClick={handleToggleAidedMarks}
+              disabled={isLoadingAidedMarks}
+              className={`text-[11px] py-1 px-2.5 h-7 rounded-md font-bold shadow-xs transition flex items-center gap-1 cursor-pointer ${
+                showAidedMarks
+                  ? 'bg-[#4A1519] text-white border border-[#4A1519] hover:bg-[#3B1013]'
+                  : 'bg-white border border-[#4A1519] text-[#4A1519] hover:bg-[#4A1519] hover:text-white'
+              } disabled:opacity-60`}
+              title={showAidedMarks ? 'Hide calculated marks for this Aided form' : 'View calculated marks for this Aided form'}
+            >
+              {isLoadingAidedMarks ? 'Loading...' : (showAidedMarks ? 'Hide Marks' : 'View Marks')}
+            </button>
+          )}
           <button
             type="button"
             onClick={() => {
@@ -4093,7 +4163,7 @@ function DetailedReviewView({ appraisal, onClose, hodControls, principalControls
         >
           <h4 className="text-xs font-black uppercase tracking-wider text-[#4A1519]">SECTION I: Teaching &amp; Learning</h4>
           <div className="flex items-center gap-2">
-            {!isAidedRecord && (
+            {showMarksInView && (
               <span className="text-xs font-bold text-slate-700">
                 {isIqacView ? `${scoreObj.total || 0} / 50` : `Subtotal: ${scoreObj.total || 0} / 50`}
               </span>
@@ -4119,8 +4189,8 @@ function DetailedReviewView({ appraisal, onClose, hodControls, principalControls
                 const mList = Array.isArray(sec1.mentoring)
                   ? sec1.mentoring
                   : (sec1.mentoring ? [sec1.mentoring] : []);
-                const auto1_7 = effectiveScoreObj.autoMap['1.7'] ?? 0;
-                const eff1_7 = effectiveScoreObj.effectiveMap['1.7'] ?? auto1_7;
+                const auto1_7 = displayScoreObj.autoMap?.['1.7'] ?? 0;
+                const eff1_7 = displayScoreObj.effectiveMap?.['1.7'] ?? auto1_7;
                 const max1_7 = activeMaxMarks['1.7'] || 10;
                 return (
                   <div className="rounded-lg border border-slate-100 bg-slate-50 p-2.5">
@@ -4128,7 +4198,7 @@ function DetailedReviewView({ appraisal, onClose, hodControls, principalControls
                       <p className="text-[11px] font-bold uppercase tracking-wider text-slate-600">
                         1.7 Mentoring System
                       </p>
-                      {!isAidedRecord && isIqacView && (
+                      {showMarksInView && isIqacView && (
                         <span className="text-xs font-bold text-[#4A1519]">
                           Score: <span className="font-black">{eff1_7} / {max1_7}</span>
                         </span>
@@ -4166,7 +4236,7 @@ function DetailedReviewView({ appraisal, onClose, hodControls, principalControls
         >
           <h4 className="text-xs font-black uppercase tracking-wider text-[#4A1519]">SECTION II: Research Publications</h4>
           <div className="flex items-center gap-2">
-            {!isAidedRecord && (
+            {showMarksInView && (
               <span className="text-xs font-bold text-slate-700">
                 {isIqacView ? `${scoreObj.section2Total || 0} / 55` : `Subtotal: ${scoreObj.section2Total || 0} / 55`}
               </span>
@@ -4188,9 +4258,9 @@ function DetailedReviewView({ appraisal, onClose, hodControls, principalControls
             <div className="space-y-2 mt-2">
               {/* Citations Summary */}
               {(() => {
-                const eff2_2 = effectiveScoreObj.effectiveMap['2.2'] ?? (effectiveScoreObj.autoMap['2.2'] ?? 0);
+                const eff2_2 = displayScoreObj.effectiveMap?.['2.2'] ?? (displayScoreObj.autoMap?.['2.2'] ?? 0);
                 const max2_2 = activeMaxMarks['2.2'] || 10;
-                const eff2_3 = effectiveScoreObj.effectiveMap['2.3'] ?? (effectiveScoreObj.autoMap['2.3'] ?? 0);
+                const eff2_3 = displayScoreObj.effectiveMap?.['2.3'] ?? (displayScoreObj.autoMap?.['2.3'] ?? 0);
                 const max2_3 = activeMaxMarks['2.3'] || 10;
                 return (
                   <div className="bg-slate-50 p-2.5 rounded-lg border border-slate-100 mb-2 space-y-2">
@@ -4203,7 +4273,7 @@ function DetailedReviewView({ appraisal, onClose, hodControls, principalControls
                           </a>
                         )}
                       </div>
-                      {!isAidedRecord && isIqacView && (
+                      {showMarksInView && isIqacView && (
                         <span className="text-xs font-bold text-[#4A1519]">
                           Score: <span className="font-black">{eff2_2} / {max2_2}</span>
                         </span>
@@ -4219,7 +4289,7 @@ function DetailedReviewView({ appraisal, onClose, hodControls, principalControls
                           </a>
                         )}
                       </div>
-                      {!isAidedRecord && isIqacView && (
+                      {showMarksInView && isIqacView && (
                         <span className="text-xs font-bold text-[#4A1519]">
                           Score: <span className="font-black">{eff2_3} / {max2_3}</span>
                         </span>
@@ -4243,7 +4313,7 @@ function DetailedReviewView({ appraisal, onClose, hodControls, principalControls
         >
           <h4 className="text-xs font-black uppercase tracking-wider text-[#4A1519]">SECTION III: Patents and Innovation</h4>
           <div className="flex items-center gap-2">
-            {!isAidedRecord && (
+            {showMarksInView && (
               <span className="text-xs font-bold text-slate-700">
                 {isIqacView ? `${scoreObj.section3Total || 0} / 15` : `Subtotal: ${scoreObj.section3Total || 0} / 15`}
               </span>
@@ -4277,7 +4347,7 @@ function DetailedReviewView({ appraisal, onClose, hodControls, principalControls
         >
           <h4 className="text-xs font-black uppercase tracking-wider text-[#4A1519]">SECTION IV: Sponsored Research and Consultancy</h4>
           <div className="flex items-center gap-2">
-            {!isAidedRecord && (
+            {showMarksInView && (
               <span className="text-xs font-bold text-slate-700">
                 {isIqacView ? `${scoreObj.section4Total || 0} / 15` : `Subtotal: ${scoreObj.section4Total || 0} / 15`}
               </span>
@@ -4311,7 +4381,7 @@ function DetailedReviewView({ appraisal, onClose, hodControls, principalControls
         >
           <h4 className="text-xs font-black uppercase tracking-wider text-[#4A1519]">SECTION V: International Engagement &amp; Rankings</h4>
           <div className="flex items-center gap-2">
-            {!isAidedRecord && (
+            {showMarksInView && (
               <span className="text-xs font-bold text-slate-700">
                 {isIqacView ? `${scoreObj.section5Total || 0} / 10` : `Subtotal: ${scoreObj.section5Total || 0} / 10`}
               </span>
@@ -4345,7 +4415,7 @@ function DetailedReviewView({ appraisal, onClose, hodControls, principalControls
         >
           <h4 className="text-xs font-black uppercase tracking-wider text-[#4A1519]">SECTION VI: Faculty Development &amp; Professional Activities</h4>
           <div className="flex items-center gap-2">
-            {!isAidedRecord && (
+            {showMarksInView && (
               <span className="text-xs font-bold text-slate-700">
                 {isIqacView ? `${scoreObj.section6Total || 0} / 20` : `Subtotal: ${scoreObj.section6Total || 0} / 20`}
               </span>
@@ -4379,7 +4449,7 @@ function DetailedReviewView({ appraisal, onClose, hodControls, principalControls
         >
           <h4 className="text-xs font-black uppercase tracking-wider text-[#4A1519]">SECTION VII: Industry Interaction &amp; Internship</h4>
           <div className="flex items-center gap-2">
-            {!isAidedRecord && (
+            {showMarksInView && (
               <span className="text-xs font-bold text-slate-700">
                 {isIqacView ? `${scoreObj.section7Total || 0} / 10` : `Subtotal: ${scoreObj.section7Total || 0} / 10`}
               </span>
@@ -4413,7 +4483,7 @@ function DetailedReviewView({ appraisal, onClose, hodControls, principalControls
         >
           <h4 className="text-xs font-black uppercase tracking-wider text-[#4A1519]">SECTION VIII: Student Development Activities</h4>
           <div className="flex items-center gap-2">
-            {!isAidedRecord && (
+            {showMarksInView && (
               <span className="text-xs font-bold text-slate-700">
                 {isIqacView ? `${scoreObj.section8Total || 0} / 5` : `Subtotal: ${scoreObj.section8Total || 0} / 5`}
               </span>
@@ -4447,7 +4517,7 @@ function DetailedReviewView({ appraisal, onClose, hodControls, principalControls
         >
           <h4 className="text-xs font-black uppercase tracking-wider text-[#4A1519]">SECTION IX: Institutional Development</h4>
           <div className="flex items-center gap-2">
-            {!isAidedRecord && (
+            {showMarksInView && (
               <span className="text-xs font-bold text-slate-700">
                 {isIqacView ? `${scoreObj.section9Total || 0} / 20` : `Subtotal: ${scoreObj.section9Total || 0} / 20`}
               </span>
@@ -5272,6 +5342,39 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
       document.removeEventListener('visibilitychange', onVis);
     };
   }, [user, fetchFormFreezeState]);
+
+  const [canViewAidedMarks, setCanViewAidedMarks] = useState(false);
+
+  useEffect(() => {
+    if (!user) {
+      setCanViewAidedMarks(false);
+      return;
+    }
+    const activeToken = getAuthToken() || user?.token;
+    if (!activeToken) {
+      setCanViewAidedMarks(false);
+      return;
+    }
+    let cancelled = false;
+    axios
+      .get(`${API_BASE_URL}/aided-marks/access?_ts=${Date.now()}`, {
+        withCredentials: true,
+        headers: { Authorization: `Bearer ${activeToken}`, 'Cache-Control': 'no-cache' },
+      })
+      .then((resp) => {
+        if (!cancelled) {
+          setCanViewAidedMarks(Boolean(resp?.data?.canViewAidedMarks));
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setCanViewAidedMarks(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [user]);
 
   const formatIsoToDdMonYyyy = useCallback((isoStr) => {
     if (!isoStr || !/^\d{4}-\d{2}-\d{2}$/.test(isoStr)) return '';
@@ -7246,11 +7349,16 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
 
     return rows.map((record) => {
       const flattenedData = flattenAppraisalRecord(record);
+      const rowIsAidedSubmission = isNonMarkableAppraisal(record);
       const hodOverrides = record.hodSubsectionScores || flattenedData.hodSubsectionScores || {};
-      const fullScores = computeEffectiveScores(flattenedData, hodOverrides, record.department || flattenedData.department);
-      const calculatedTotalScore = typeof fullScores.grandTotal === 'number'
-        ? fullScores.grandTotal
-        : (record.convertedScore || (fullScores.total || 0) + (fullScores.section2Total || 0));
+      const fullScores = rowIsAidedSubmission
+        ? null
+        : computeEffectiveScores(flattenedData, hodOverrides, record.department || flattenedData.department);
+      const calculatedTotalScore = rowIsAidedSubmission
+        ? null
+        : (typeof fullScores?.grandTotal === 'number'
+            ? fullScores.grandTotal
+            : (record.convertedScore || (fullScores?.total || 0) + (fullScores?.section2Total || 0)));
 
       return {
         ...record,
@@ -7265,7 +7373,7 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
         isHodSubmission: Boolean(isHodSubmissionRecord(record)),
         isDeanSubmission: Boolean(isDeanSubmissionRecord(record)),
         isRegistrarSubmission: Boolean(isRegistrarSubmissionRecord(record)),
-        isAidedSubmission: isNonMarkableAppraisal(record),
+        isAidedSubmission: rowIsAidedSubmission,
         appraisalStatus: flattenedData.appraisalStatus || record.appraisalStatus || 'Pending',
         iqacStatus: flattenedData.iqacStatus || record.iqacStatus || 'Pending',
         iqacExcluded: Boolean(record.iqacExcluded),
@@ -11147,6 +11255,7 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
           appraisal={selectedAppraisal}
           isHodView={isHod}
           isIqacView={isIQAC || isPrincipal}
+          canViewAidedMarks={Boolean(isIQAC && canViewAidedMarks)}
           onClose={() => {
             setSelectedAppraisal(null);
             setSelectedReviewAppraisal(null);

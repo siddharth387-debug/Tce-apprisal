@@ -604,6 +604,77 @@ async function getComputedFormFreezeState(verifiedEmail = '', requestedPeriod = 
   return evaluateFormFreezeDoc(settingDoc, nowMs, verifiedEmail, requestedPeriod);
 }
 
+// ── Aided (Non-Markable) Background Scoring & Restricted Marks Access Helpers ──
+const DEFAULT_VIEW_AIDED_MARKS_USERS = 'headiqac@tce.edu,siddharthk@student.tce.edu';
+
+function getViewAidedMarksUserSet() {
+  const raw = (process.env.VIEW_AIDED_MARKS_USERS !== undefined && String(process.env.VIEW_AIDED_MARKS_USERS).trim() !== '')
+    ? String(process.env.VIEW_AIDED_MARKS_USERS)
+    : DEFAULT_VIEW_AIDED_MARKS_USERS;
+  return new Set(
+    raw
+      .split(',')
+      .map((email) => email.trim().toLowerCase())
+      .filter(Boolean)
+  );
+}
+
+function canUserViewAidedMarks(verifiedJwtEmail) {
+  const clean = String(verifiedJwtEmail || '').trim().toLowerCase();
+  if (!clean) return false;
+  return getViewAidedMarksUserSet().has(clean);
+}
+
+function buildStoredScoreBreakdown(effScores) {
+  if (!effScores || typeof effScores !== 'object') {
+    return { sectionScores: {}, subsectionScores: {} };
+  }
+  return {
+    sectionScores: {
+      section1: effScores.total ?? effScores.section1Total ?? 0,
+      section2: effScores.section2Total ?? 0,
+      section3: effScores.section3Total ?? 0,
+      section4: effScores.section4Total ?? 0,
+      section5: effScores.section5Total ?? 0,
+      section6: effScores.section6Total ?? 0,
+      section7: effScores.section7Total ?? 0,
+      section8: effScores.section8Total ?? 0,
+      section9: effScores.section9Total ?? 0,
+    },
+    subsectionScores: { ...(effScores.effectiveMap || {}) },
+  };
+}
+
+function stripScoresFromNonMarkableDoc(doc) {
+  if (!doc || typeof doc !== 'object') return doc;
+  const plain = typeof doc.toObject === 'function' ? doc.toObject() : { ...doc };
+  delete plain.convertedScore;
+  delete plain.systemScore;
+  delete plain.totalScore;
+  delete plain.sectionScores;
+  delete plain.subsectionScores;
+  delete plain.hodSubsectionScores;
+  if (plain.sectionData && typeof plain.sectionData === 'object') {
+    const cleanSec = { ...plain.sectionData };
+    delete cleanSec.convertedScore;
+    delete cleanSec.systemScore;
+    delete cleanSec.totalScore;
+    delete cleanSec.sectionScores;
+    delete cleanSec.subsectionScores;
+    delete cleanSec.hodSubsectionScores;
+    plain.sectionData = cleanSec;
+  }
+  return plain;
+}
+
+function isServerAppraisalNonMarkable(doc, ownerFacultyDoc = null) {
+  if (!doc || typeof doc !== 'object') return false;
+  if (typeof doc.nonMarkable === 'boolean') return doc.nonMarkable;
+  if (!isDraftAppraisal(doc)) return false;
+  if (Boolean(doc.isAidedSubmission)) return true;
+  return isNonMarkableAppraisal(doc, ownerFacultyDoc);
+}
+
 // ── Appraisal schema & model ─────────────────────────────────────────────────
 const AppraisalSchema = new mongoose.Schema({
   timeline: { type: String, required: true },
@@ -614,6 +685,8 @@ const AppraisalSchema = new mongoose.Schema({
   departmentName: { type: String, default: 'Computer Applications' },
   convertedScore: { type: Number, default: 0 },
   systemScore: { type: Number, default: 0 },
+  sectionScores: { type: Object, default: {} },
+  subsectionScores: { type: Object, default: {} },
   appraisalStatus: { type: String, default: 'Draft' },
   hodRemarks: { type: String, default: '' },
   hodEvaluatedAt: { type: Date, default: null },
@@ -1262,6 +1335,63 @@ app.post(['/api/form-freeze/unfreeze', '/form-freeze/unfreeze'], authenticateTok
   } catch (err) {
     console.error('Failed to unfreeze appraisal form:', err.message);
     return res.status(500).json({ success: false, message: 'Failed to unfreeze appraisal form.' });
+  }
+});
+
+// ── Restricted Aided (Non-Markable) Marks Endpoints ──────────────────────────
+app.get(['/api/aided-marks/access', '/aided-marks/access'], authenticateToken, (req, res) => {
+  const verifiedEmail = String(req.user?.email || '').trim().toLowerCase();
+  res.set('Cache-Control', 'no-store');
+  return res.status(200).json({
+    success: true,
+    canViewAidedMarks: canUserViewAidedMarks(verifiedEmail),
+  });
+});
+
+app.get(['/api/appraisals/:id/aided-marks', '/appraisals/:id/aided-marks'], authenticateToken, async (req, res) => {
+  try {
+    const verifiedEmail = String(req.user?.email || '').trim().toLowerCase();
+    if (!canUserViewAidedMarks(verifiedEmail)) {
+      return res.status(403).json({
+        success: false,
+        message: 'Forbidden: You are not authorized to view marks for non-markable forms.',
+      });
+    }
+
+    const { id } = req.params;
+    const { email, timeline } = req.query;
+    let targetDoc = null;
+    if (id && mongoose.Types.ObjectId.isValid(id)) {
+      targetDoc = await Appraisal.findById(id).lean();
+    }
+    if (!targetDoc) {
+      const allAppraisals = await Appraisal.find({}).sort({ updatedAt: -1, createdAt: -1 }).lean();
+      targetDoc = findAppraisalRecordInDb(allAppraisals, id, email, timeline);
+    }
+    if (!targetDoc) {
+      return res.status(404).json({ success: false, message: 'Appraisal record not found.' });
+    }
+
+    // Read-only on-demand computation from stored entries (never modifies or overwrites entries/status)
+    const scores = computeEffectiveScores(
+      buildNormalizedSectionDataForScoring(targetDoc),
+      targetDoc.hodSubsectionScores || {},
+      targetDoc.department
+    );
+    const breakdown = buildStoredScoreBreakdown(scores);
+
+    res.set('Cache-Control', 'no-store');
+    return res.status(200).json({
+      success: true,
+      scores,
+      totalScore: scores.grandTotal,
+      systemScore: scores.autoGrandTotal,
+      sectionScores: breakdown.sectionScores,
+      subsectionScores: breakdown.subsectionScores,
+    });
+  } catch (err) {
+    console.error('Failed to compute aided marks:', err.message);
+    return res.status(500).json({ success: false, message: 'Failed to retrieve aided appraisal marks.' });
   }
 });
 
@@ -2153,7 +2283,9 @@ app.post('/api/appraisals', authenticateToken, async (req, res) => {
       return res.status(200).json({
         success: true,
         message: 'Appraisal is permanently locked (Ratified/Endorsed). Draft overwrite ignored.',
-        data: existingDoc,
+        data: isServerAppraisalNonMarkable(existingDoc, facultyRecord)
+          ? stripScoresFromNonMarkableDoc(existingDoc)
+          : existingDoc,
       });
     }
 
@@ -2282,6 +2414,7 @@ app.post('/api/appraisals', authenticateToken, async (req, res) => {
         : (existingDoc?.submittedAt || null),
       convertedScore: typeof computedEffectiveScores.grandTotal === 'number' ? computedEffectiveScores.grandTotal : (Number(convertedScore) || 0),
       systemScore: typeof computedEffectiveScores.autoGrandTotal === 'number' ? computedEffectiveScores.autoGrandTotal : (Number(convertedScore) || 0),
+      ...buildStoredScoreBreakdown(computedEffectiveScores),
       hodRemarks: existingDoc?.hodRemarks || '',
       hodEvaluatedAt: existingDoc?.hodEvaluatedAt || null,
       hodEvaluatedBy: existingDoc?.hodEvaluatedBy || '',
@@ -2321,10 +2454,13 @@ app.post('/api/appraisals', authenticateToken, async (req, res) => {
 
     console.log('✅ DATABASE SAVE TRANSACTION SECURED FOR:',
       finalizedDocument.email, '[Timeline:', finalizedDocument.timeline, '| Dept:', finalizedDocument.department, ']');
+    const responseData = isServerAppraisalNonMarkable(finalizedDocument, facultyRecord)
+      ? stripScoresFromNonMarkableDoc(finalizedDocument)
+      : finalizedDocument;
     return res.status(201).json({
       success: true,
       message: 'Appraisal synchronized cleanly to cloud cluster.',
-      data: finalizedDocument,
+      data: responseData,
     });
 
   } catch (mongooseCrashError) {
@@ -2917,21 +3053,26 @@ app.get(['/api/appraisals', '/appraisals'], async (req, res) => {
           continue; // Unsubmitted Drafts are never shown in HOD inbox/audit; stub preserves Non-Logged Users accuracy
         }
       }
-      const liveScores = computeEffectiveScores(
-        buildNormalizedSectionDataForScoring(doc),
-        doc.hodSubsectionScores || {},
-        doc.department
-      );
-      if (typeof liveScores.grandTotal === 'number') {
-        doc.convertedScore = liveScores.grandTotal;
-        doc.systemScore = liveScores.autoGrandTotal;
+      let recordToPush = doc;
+      if (recordIsAidedSubmission) {
+        recordToPush = stripScoresFromNonMarkableDoc(doc);
+      } else {
+        const liveScores = computeEffectiveScores(
+          buildNormalizedSectionDataForScoring(doc),
+          doc.hodSubsectionScores || {},
+          doc.department
+        );
+        if (typeof liveScores.grandTotal === 'number') {
+          doc.convertedScore = liveScores.grandTotal;
+          doc.systemScore = liveScores.autoGrandTotal;
+        }
       }
       const tlKey = (doc.timeline || '').trim();
       const deptKey = (doc.department || '').toUpperCase() === 'ARCH' ? '_ARCH' : '';
       const compositeKey = `${emailKey}_${tlKey}${deptKey}`;
       if (emailKey && !seenMap.has(compositeKey)) {
         seenMap.set(compositeKey, true);
-        records.push(doc);
+        records.push(recordToPush);
       }
     }
     res.set('Cache-Control', 'no-store');
@@ -3659,6 +3800,7 @@ app.post(['/api/appraisals/review', '/appraisals/review'], authenticateToken, as
       hodSubsectionScores: cleanedHodScores,
       convertedScore: evaluatedConvertedScore,
       ...(typeof liveScores.autoGrandTotal === 'number' ? { systemScore: liveScores.autoGrandTotal } : {}),
+      ...buildStoredScoreBreakdown(liveScores),
       updatedAt: new Date()
     };
 
@@ -3807,7 +3949,7 @@ app.post(['/api/appraisals/revert-to-draft', '/appraisals/revert-to-draft'], aut
     return res.status(200).json({
       success: true,
       message: 'Appraisal successfully converted to Draft. Faculty can now edit and re-submit.',
-      data: updated
+      data: isServerAppraisalNonMarkable(updated) ? stripScoresFromNonMarkableDoc(updated) : updated
     });
   } catch (err) {
     console.error('❌ Error reverting appraisal to Draft:', err.message);
@@ -3875,7 +4017,7 @@ app.post(['/api/appraisals/iqac-verify', '/appraisals/iqac-verify'], authenticat
     return res.status(200).json({
       success: true,
       message: `Appraisal successfully marked as ${finalStatus} by ${evaluatorRole}.`,
-      updatedRecord
+      updatedRecord: isServerAppraisalNonMarkable(updatedRecord) ? stripScoresFromNonMarkableDoc(updatedRecord) : updatedRecord
     });
   } catch (err) {
     console.error('❌ Error in IQAC Verification API:', err.message);
@@ -3935,7 +4077,7 @@ app.patch(['/api/appraisals/:id/iqac-status', '/appraisals/:id/iqac-status'], au
     return res.status(200).json({
       success: true,
       message: `IQAC curation status updated successfully (Excluded: ${updateFields.iqacExcluded}).`,
-      updatedRecord
+      updatedRecord: isServerAppraisalNonMarkable(updatedRecord) ? stripScoresFromNonMarkableDoc(updatedRecord) : updatedRecord
     });
   } catch (err) {
     return res.status(500).json({ success: false, message: err.message });
