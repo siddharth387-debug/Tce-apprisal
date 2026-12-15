@@ -3272,7 +3272,7 @@ const LandingPage = React.memo(function LandingPage({
 
 // Read-only drill-down view of a submitted appraisal record.
 // When hodControls is provided, a feedback textarea and action buttons render at the bottom.
-function DetailedReviewView({ appraisal, onClose, hodControls, principalControls, iqacControls, onExportPDF, isHodView, isIqacView, canViewAidedMarks = false }) {
+function DetailedReviewView({ appraisal, onClose, hodControls, principalControls, iqacControls, onExportPDF, isHodView, isIqacView, canShowAidedMarks = false }) {
   if (!appraisal) return null;
   const facultyName = appraisal.facultyName || appraisal.name || "Faculty Member";
   const facultyEmail = appraisal.facultyEmail || appraisal.email || "";
@@ -3351,57 +3351,8 @@ function DetailedReviewView({ appraisal, onClose, hodControls, principalControls
   const effectiveScoreObj = computeEffectiveScores(fullData, activeHodScores, appraisal.department || fullData.department);
   const activeMaxMarks = effectiveScoreObj.isArch ? SUBSECTION_MAX_MARKS_ARCH : SUBSECTION_MAX_MARKS;
 
-  const [showAidedMarks, setShowAidedMarks] = useState(false);
-  const [aidedServerScores, setAidedServerScores] = useState(null);
-  const [isLoadingAidedMarks, setIsLoadingAidedMarks] = useState(false);
-  const [aidedMarksError, setAidedMarksError] = useState('');
-
-  const appraisalIdentityKey = String(appraisal?._id || appraisal?.id || `${facultyEmail}_${appraisal?.timeline || ''}`);
-  useEffect(() => {
-    setShowAidedMarks(false);
-    setAidedServerScores(null);
-    setIsLoadingAidedMarks(false);
-    setAidedMarksError('');
-  }, [appraisalIdentityKey]);
-
-  const handleToggleAidedMarks = async () => {
-    if (showAidedMarks) {
-      setShowAidedMarks(false);
-      return;
-    }
-    if (aidedServerScores) {
-      setShowAidedMarks(true);
-      return;
-    }
-    const activeToken = getAuthToken();
-    const targetId = appraisal?._id || appraisal?.id || `${facultyEmail}-${appraisal?.timeline || ''}`;
-    if (!activeToken || !targetId || isLoadingAidedMarks) return;
-    setIsLoadingAidedMarks(true);
-    setAidedMarksError('');
-    try {
-      const resp = await axios.get(
-        `${API_BASE_URL}/appraisals/${encodeURIComponent(targetId)}/aided-marks?email=${encodeURIComponent(facultyEmail)}&timeline=${encodeURIComponent(appraisal?.timeline || '')}&_ts=${Date.now()}`,
-        {
-          withCredentials: true,
-          headers: { Authorization: `Bearer ${activeToken}`, 'Cache-Control': 'no-cache' },
-        }
-      );
-      if (resp?.data?.scores) {
-        setAidedServerScores(resp.data.scores);
-        setShowAidedMarks(true);
-      } else {
-        setAidedMarksError('Unable to load marks.');
-      }
-    } catch (err) {
-      setAidedMarksError(err?.response?.data?.message || 'Unable to load marks.');
-    } finally {
-      setIsLoadingAidedMarks(false);
-    }
-  };
-
-  const canRevealAidedMarks = Boolean(isAidedRecord && canViewAidedMarks);
-  const showMarksInView = !isAidedRecord || Boolean(canRevealAidedMarks && showAidedMarks && aidedServerScores);
-  const displayScoreObj = isAidedRecord ? (aidedServerScores || { autoMap: {}, effectiveMap: {} }) : effectiveScoreObj;
+  const showMarksInView = !isAidedRecord || Boolean(canShowAidedMarks);
+  const displayScoreObj = showMarksInView ? effectiveScoreObj : { autoMap: {}, effectiveMap: {} };
   const scoreObj = displayScoreObj;
 
   const [expandedSections, setExpandedSections] = useState({});
@@ -3970,9 +3921,6 @@ function DetailedReviewView({ appraisal, onClose, hodControls, principalControls
             )}
           </div>
           )}
-          {canRevealAidedMarks && aidedMarksError && (
-            <p className="mt-1 text-xs font-semibold text-red-700">{aidedMarksError}</p>
-          )}
           {appraisal.iqacAuditRemarks && (
             <div className="mt-2 text-xs font-semibold text-blue-900 bg-blue-50 border border-blue-200 px-3 py-1.5 rounded-lg flex items-center gap-1.5">
               <span>📊</span>
@@ -3981,21 +3929,6 @@ function DetailedReviewView({ appraisal, onClose, hodControls, principalControls
           )}
         </div>
         <div className="flex flex-wrap items-center gap-1.5 self-start">
-          {canRevealAidedMarks && (
-            <button
-              type="button"
-              onClick={handleToggleAidedMarks}
-              disabled={isLoadingAidedMarks}
-              className={`text-[11px] py-1 px-2.5 h-7 rounded-md font-bold shadow-xs transition flex items-center gap-1 cursor-pointer ${
-                showAidedMarks
-                  ? 'bg-[#4A1519] text-white border border-[#4A1519] hover:bg-[#3B1013]'
-                  : 'bg-white border border-[#4A1519] text-[#4A1519] hover:bg-[#4A1519] hover:text-white'
-              } disabled:opacity-60`}
-              title={showAidedMarks ? 'Hide calculated marks for this Aided form' : 'View calculated marks for this Aided form'}
-            >
-              {isLoadingAidedMarks ? 'Loading...' : (showAidedMarks ? 'Hide Marks' : 'View Marks')}
-            </button>
-          )}
           <button
             type="button"
             onClick={() => {
@@ -5342,39 +5275,6 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
       document.removeEventListener('visibilitychange', onVis);
     };
   }, [user, fetchFormFreezeState]);
-
-  const [canViewAidedMarks, setCanViewAidedMarks] = useState(false);
-
-  useEffect(() => {
-    if (!user) {
-      setCanViewAidedMarks(false);
-      return;
-    }
-    const activeToken = getAuthToken() || user?.token;
-    if (!activeToken) {
-      setCanViewAidedMarks(false);
-      return;
-    }
-    let cancelled = false;
-    axios
-      .get(`${API_BASE_URL}/aided-marks/access?_ts=${Date.now()}`, {
-        withCredentials: true,
-        headers: { Authorization: `Bearer ${activeToken}`, 'Cache-Control': 'no-cache' },
-      })
-      .then((resp) => {
-        if (!cancelled) {
-          setCanViewAidedMarks(Boolean(resp?.data?.canViewAidedMarks));
-        }
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setCanViewAidedMarks(false);
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [user]);
 
   const formatIsoToDdMonYyyy = useCallback((isoStr) => {
     if (!isoStr || !/^\d{4}-\d{2}-\d{2}$/.test(isoStr)) return '';
@@ -7351,14 +7251,15 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
       const flattenedData = flattenAppraisalRecord(record);
       const rowIsAidedSubmission = isNonMarkableAppraisal(record);
       const hodOverrides = record.hodSubsectionScores || flattenedData.hodSubsectionScores || {};
-      const fullScores = rowIsAidedSubmission
-        ? null
-        : computeEffectiveScores(flattenedData, hodOverrides, record.department || flattenedData.department);
-      const calculatedTotalScore = rowIsAidedSubmission
-        ? null
-        : (typeof fullScores?.grandTotal === 'number'
+      const canExposeAidedScore = !rowIsAidedSubmission || isIQAC;
+      const fullScores = canExposeAidedScore
+        ? computeEffectiveScores(flattenedData, hodOverrides, record.department || flattenedData.department)
+        : null;
+      const calculatedTotalScore = canExposeAidedScore
+        ? (typeof fullScores?.grandTotal === 'number'
             ? fullScores.grandTotal
-            : (record.convertedScore || (fullScores?.total || 0) + (fullScores?.section2Total || 0)));
+            : (record.convertedScore || (fullScores?.total || 0) + (fullScores?.section2Total || 0)))
+        : null;
 
       return {
         ...record,
@@ -10420,9 +10321,20 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
                         <td className="py-2.5 px-3 text-slate-500">{formattedDate}</td>
                         <td className="py-2.5 px-3 font-bold text-[#4A1519]">
                           {isAidedRow(row) ? (
-                            <span className="px-2 py-0.5 rounded text-[11px] font-bold bg-teal-50 text-teal-800 border border-teal-200 whitespace-nowrap">
-                              Aided (Non-Marking)
-                            </span>
+                            isIQAC ? (
+                              <div className="flex flex-col items-start gap-0.5">
+                                <span className="px-2 py-0.5 rounded text-[11px] font-bold bg-teal-50 text-teal-800 border border-teal-200 whitespace-nowrap">
+                                  Aided (Non-Marking)
+                                </span>
+                                <span className="px-1.5 py-0.5 rounded text-xs font-black text-[#4A1519]">
+                                  {totalScore} / 200
+                                </span>
+                              </div>
+                            ) : (
+                              <span className="px-2 py-0.5 rounded text-[11px] font-bold bg-teal-50 text-teal-800 border border-teal-200 whitespace-nowrap">
+                                Aided (Non-Marking)
+                              </span>
+                            )
                           ) : (
                             <span className="px-2 py-0.5 rounded text-xs font-black text-[#4A1519]">
                               {totalScore} / 200
@@ -10785,9 +10697,20 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
                               </td>
                               <td className="py-2.5 px-3 align-top text-right font-bold text-[#4A1519]">
                                 {isAidedRow(facultyRow) ? (
-                                  <span className="px-2 py-0.5 rounded text-[10.5px] font-bold bg-teal-50 text-teal-800 border border-teal-200 whitespace-nowrap">
-                                    Aided (Non-Marking)
-                                  </span>
+                                  isIQAC ? (
+                                    <div className="inline-flex flex-col items-end gap-0.5">
+                                      <span className="px-2 py-0.5 rounded text-[10.5px] font-bold bg-teal-50 text-teal-800 border border-teal-200 whitespace-nowrap">
+                                        Aided (Non-Marking)
+                                      </span>
+                                      <span className="text-xs font-black text-[#4A1519]">
+                                        {facultyRow.convertedScore ?? 0} / 200
+                                      </span>
+                                    </div>
+                                  ) : (
+                                    <span className="px-2 py-0.5 rounded text-[10.5px] font-bold bg-teal-50 text-teal-800 border border-teal-200 whitespace-nowrap">
+                                      Aided (Non-Marking)
+                                    </span>
+                                  )
                                 ) : (
                                   `${facultyRow.convertedScore || 0} / 200`
                                 )}
@@ -11255,7 +11178,7 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
           appraisal={selectedAppraisal}
           isHodView={isHod}
           isIqacView={isIQAC || isPrincipal}
-          canViewAidedMarks={Boolean(isIQAC && canViewAidedMarks)}
+          canShowAidedMarks={Boolean(isIQAC)}
           onClose={() => {
             setSelectedAppraisal(null);
             setSelectedReviewAppraisal(null);
