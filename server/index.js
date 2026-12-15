@@ -12,6 +12,7 @@ import XLSX from 'xlsx';
 import ExcelJS from 'exceljs';
 import { computeEffectiveScores, calculateInclusiveDays } from '../src/scoringEngine.js';
 import {
+  KNOWN_AIDED_EMAIL_SET,
   isAidedFacultyRecord,
   isAidedFacultyEmail,
   isOfficialRoleAccountEmail,
@@ -691,7 +692,6 @@ function stripScoresFromNonMarkableDoc(doc) {
 function isServerAppraisalNonMarkable(doc, ownerFacultyDoc = null) {
   if (!doc || typeof doc !== 'object') return false;
   if (typeof doc.nonMarkable === 'boolean') return doc.nonMarkable;
-  if (!isDraftAppraisal(doc)) return false;
   if (Boolean(doc.isAidedSubmission)) return true;
   return isNonMarkableAppraisal(doc, ownerFacultyDoc);
 }
@@ -3030,9 +3030,9 @@ app.get(['/api/appraisals', '/appraisals'], async (req, res) => {
       const recordIsHodSubmission = !recordIsRegistrarSubmission && !recordIsDeanSubmission && (
         Boolean(doc.isHodSubmission) || isHodEmailInSet(emailKey, hodEmailSet) || isHodDesignation(doc.designation)
       );
-      const docIsDraft = isDraftAppraisal(doc);
-      const isDraftOwnerAided = docIsDraft && !isOfficialRoleAccountEmail(emailKey) && (
+      const isOwnerAided = !isOfficialRoleAccountEmail(emailKey) && (
         Boolean(doc.isAided) ||
+        Boolean(doc.isAidedSubmission) ||
         [doc.email, doc.facultyEmail, doc.personalEmail, ...(Array.isArray(doc.alternateEmails) ? doc.alternateEmails : [])]
           .filter(Boolean)
           .some((em) => {
@@ -3042,11 +3042,14 @@ app.get(['/api/appraisals', '/appraisals'], async (req, res) => {
       );
       const recordIsAidedSubmission = typeof doc.nonMarkable === 'boolean'
         ? doc.nonMarkable
-        : (docIsDraft ? isDraftOwnerAided : false);
+        : isOwnerAided;
       doc.isRegistrarSubmission = recordIsRegistrarSubmission;
       doc.isDeanSubmission = recordIsDeanSubmission;
       doc.isHodSubmission = recordIsHodSubmission;
       doc.isAidedSubmission = recordIsAidedSubmission;
+      if (typeof doc.nonMarkable !== 'boolean' && recordIsAidedSubmission) {
+        doc.nonMarkable = true;
+      }
       if (isElevated) {
         if (
           emailKey === 'deansiddharth@gmail.com' ||
@@ -4741,6 +4744,47 @@ async function startServer() {
 
     // Auto-seed/verify faculty master directory
     await seedFacultyDirectory(false);
+
+    // Ensure all Grant-in-Aid (Aided) faculty and their appraisals are accurately labeled
+    try {
+      const aidedEmailList = Array.from(KNOWN_AIDED_EMAIL_SET).filter((em) => !isOfficialRoleAccountEmail(em));
+      if (aidedEmailList.length > 0) {
+        await FacultyMember.updateMany(
+          {
+            isAided: { $ne: true },
+            $or: [
+              { email: { $in: aidedEmailList } },
+              { personalEmail: { $in: aidedEmailList } },
+              { alternateEmails: { $in: aidedEmailList } },
+            ],
+          },
+          { $set: { isAided: true } }
+        );
+        const aidedFacultyWithIsAided = await FacultyMember.find({ isAided: true }).select('email personalEmail alternateEmails').lean();
+        const combinedAidedEmailSet = new Set(aidedEmailList);
+        aidedFacultyWithIsAided.forEach((f) => {
+          [f.email, f.personalEmail, ...(Array.isArray(f.alternateEmails) ? f.alternateEmails : [])]
+            .map((e) => normalizeEmailForAidedCheck(e))
+            .filter((e) => e && !isOfficialRoleAccountEmail(e))
+            .forEach((e) => combinedAidedEmailSet.add(e));
+        });
+        const combinedAidedEmails = Array.from(combinedAidedEmailSet);
+        await Appraisal.updateMany(
+          {
+            nonMarkable: { $exists: false },
+            $or: [
+              { email: { $in: combinedAidedEmails } },
+              { facultyEmail: { $in: combinedAidedEmails } },
+              { isAidedSubmission: true },
+            ],
+          },
+          { $set: { nonMarkable: true, isAidedSubmission: true } }
+        );
+      }
+      console.log('✓ Aided faculty and appraisal flags synced.');
+    } catch (aidedNormErr) {
+      console.warn('Aided normalization warning:', aidedNormErr.message);
+    }
 
     // Ensure AI department name and Dr. S. Padmavathi's designation are up to date in MongoDB
     try {

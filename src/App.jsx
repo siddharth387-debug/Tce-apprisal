@@ -4904,7 +4904,7 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
   const [leadershipTopBox, setLeadershipTopBox] = useState(null); // 'HOD_APPROVALS' | 'YOUR_APPROVALS' | null (null immediately after login)
   const [hodApprovalsTab, setHodApprovalsTab] = useState('HOD_APPROVED'); // 'HOD_APPROVED' | 'HOD_PENDING' | 'DRAFT'
   const [yourApprovalsTab, setYourApprovalsTab] = useState('PENDING_REVIEW'); // 'PENDING_REVIEW' | 'APPROVED'
-  const [aidedOnlyFilter, setAidedOnlyFilter] = useState(false);
+  const [staffCategoryFilter, setStaffCategoryFilter] = useState('ALL'); // 'ALL' | 'AIDED' | 'SELF_FINANCE'
   const [aidedSubTab, setAidedSubTab] = useState('SUBMITTED'); // 'SUBMITTED' | 'PENDING_HOD' | 'PENDING_REVIEW' | 'APPROVED' | 'DRAFT'
 
   // HoD, IQAC & Principal Score Filter State
@@ -4941,7 +4941,7 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
   // Reset to default active academic year when user role switches
   useEffect(() => {
     setSelectedTimeline('2025-2026');
-    setAidedOnlyFilter(false);
+    setStaffCategoryFilter('ALL');
     setIqacStatusWorkflowFilter('ALL');
   }, [effectiveRole]);
   const [activeReviewTab, setActiveReviewTab] = useState('inbox');
@@ -4958,7 +4958,7 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
     leadershipTopBox,
     hodApprovalsTab,
     yourApprovalsTab,
-    aidedOnlyFilter,
+    staffCategoryFilter,
     aidedSubTab,
     selectedDeptFilter,
     selectedTimeline,
@@ -8714,7 +8714,75 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
       DRAFT: 0,
       TOTAL: 0
     };
-    const aidedInboxCount = selectedInboxRows.filter((row) => !row.iqacExcluded && isAidedRow(row)).length;
+    const matchesStaffCategory = (r) => (
+      staffCategoryFilter === 'AIDED'
+        ? isAidedRow(r)
+        : staffCategoryFilter === 'SELF_FINANCE'
+          ? !isAidedRow(r)
+          : true
+    );
+    const matchesDirectoryCategory = (r) => (
+      staffCategoryFilter === 'AIDED'
+        ? isAidedFacultyRecord(r)
+        : staffCategoryFilter === 'SELF_FINANCE'
+          ? !isAidedFacultyRecord(r)
+          : true
+    );
+    const categoryEligibleRows = (isIQAC || isPrincipal)
+      ? selectedInboxRows.filter((row) => !row.iqacExcluded)
+      : selectedInboxRows;
+    const aidedInboxCount = categoryEligibleRows.filter(isAidedRow).length;
+    const selfFinanceInboxCount = categoryEligibleRows.length - aidedInboxCount;
+
+    const handleSelectStaffCategory = (nextCat) => {
+      setStaffCategoryFilter(nextCat);
+      if ((isIQAC || isPrincipal) && nextCat === 'SELF_FINANCE' && leadershipTopBox === 'AIDED_SUBMISSIONS') {
+        setLeadershipTopBox('HOD_APPROVALS');
+        setHodApprovalsTab('HOD_APPROVED');
+      }
+      if ((isIQAC || isPrincipal) && leadershipTopBox === null && activeReviewTab === 'inbox') {
+        setLeadershipTopBox('HOD_APPROVALS');
+        setHodApprovalsTab('HOD_APPROVED');
+      }
+    };
+
+    const renderStaffCategoryButtons = ({
+      allCount = categoryEligibleRows.length,
+      aidedCount = aidedInboxCount,
+      sfCount = selfFinanceInboxCount,
+      includeAll = true,
+      compact = false,
+    } = {}) => {
+      const buttons = [
+        ...(includeAll ? [{ key: 'ALL', label: 'All', icon: null, count: allCount, activeCls: 'bg-[#4A1519] text-white shadow-sm', badgeActiveCls: 'bg-white/20 text-white', badgeCls: 'bg-slate-200 text-slate-700' }] : []),
+        { key: 'AIDED', label: 'Aided', icon: '🏛️', count: aidedCount, activeCls: 'bg-teal-700 text-white shadow-sm', badgeActiveCls: 'bg-white/20 text-white', badgeCls: 'bg-teal-100 text-teal-800' },
+        { key: 'SELF_FINANCE', label: 'Self Finance', icon: '🏫', count: sfCount, activeCls: 'bg-indigo-700 text-white shadow-sm', badgeActiveCls: 'bg-white/20 text-white', badgeCls: 'bg-indigo-100 text-indigo-800' },
+      ];
+      return (
+        <div className={`inline-flex items-center bg-slate-100 p-0.5 rounded-md border border-slate-300 ${compact ? 'h-8' : ''}`}>
+          {buttons.map((btn) => {
+            const isActive = staffCategoryFilter === btn.key;
+            return (
+              <button
+                key={btn.key}
+                type="button"
+                onClick={() => handleSelectStaffCategory(btn.key)}
+                className={`px-2.5 ${compact ? 'h-full text-[11px]' : 'py-1 text-xs'} font-bold rounded transition cursor-pointer flex items-center gap-1 whitespace-nowrap ${
+                  isActive ? btn.activeCls : 'text-slate-700 hover:bg-white hover:text-[#4A1519]'
+                }`}
+                title={`Show ${btn.label} Faculty`}
+              >
+                {btn.icon && <span>{btn.icon}</span>}
+                <span>{btn.label}</span>
+                <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${isActive ? btn.badgeActiveCls : btn.badgeCls}`}>
+                  {btn.count}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      );
+    };
 
     if (isIQAC || isPrincipal) {
       const rawFrom = iqacScoreFrom === '' ? 0 : Number(iqacScoreFrom);
@@ -8727,7 +8795,9 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
 
       const baseRowsForCounts = selectedInboxRows.filter((row) => {
         if (row.iqacExcluded) return false;
+        if (!matchesStaffCategory(row)) return false;
         if (!hasActiveScoreRange) return true;
+        if (isAidedRow(row) && !isIQAC) return true;
         const totalScore = Number(row.totalScore ?? row.convertedScore) || 0;
         return totalScore >= countMinBound && totalScore <= countMaxBound;
       });
@@ -8807,7 +8877,7 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
       statusCounts.PENDING = yourCounts.PENDING_REVIEW;
       statusCounts.DRAFT = hodCounts.DRAFT;
     } else {
-      const baseNonIqacRows = aidedOnlyFilter ? selectedInboxRows.filter(isAidedRow) : selectedInboxRows;
+      const baseNonIqacRows = selectedInboxRows.filter(matchesStaffCategory);
       baseNonIqacRows.forEach((row) => {
         const apStatus = (row.appraisalStatus || 'Pending').toUpperCase().trim();
         const prStatus = (row.principalApprovalStatus || '').toUpperCase().trim();
@@ -8828,9 +8898,9 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
       statusCounts.ALL = baseNonIqacRows.length;
     }
 
-    let displayInboxRows = (aidedOnlyFilter && !((isIQAC || isPrincipal) && leadershipTopBox === 'AIDED_SUBMISSIONS'))
-      ? selectedInboxRows.filter(isAidedRow)
-      : selectedInboxRows;
+    let displayInboxRows = ((isIQAC || isPrincipal) && leadershipTopBox === 'AIDED_SUBMISSIONS')
+      ? selectedInboxRows
+      : selectedInboxRows.filter(matchesStaffCategory);
 
     if (isIQAC || isPrincipal) {
       if (leadershipTopBox === 'HOD_APPROVALS') {
@@ -8911,9 +8981,9 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
       }
     }
 
-    // Score Filter for HoD, IQAC & Principal (bypassed when Aided-only filter or Aided sector is active)
+    // Score Filter for HoD, IQAC & Principal (IQAC sees Aided marks so range works for Aided too; Principal/HoD/Registrar bypass on Aided)
     if (isIQAC || isPrincipal) {
-      if (leadershipTopBox !== 'AIDED_SUBMISSIONS' && !aidedOnlyFilter) {
+      if (isIQAC || (leadershipTopBox !== 'AIDED_SUBMISSIONS' && staffCategoryFilter !== 'AIDED')) {
         const rawFrom = iqacScoreFrom === '' ? 0 : Number(iqacScoreFrom);
         const rawTo = iqacScoreTo === '' ? 200 : Number(iqacScoreTo);
         const safeFrom = isNaN(rawFrom) ? 0 : Math.max(0, Math.min(200, rawFrom));
@@ -8922,12 +8992,13 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
         const maxBound = Math.max(safeFrom, safeTo);
         if (minBound > 0 || maxBound < 200) {
           displayInboxRows = displayInboxRows.filter((row) => {
+            if (!isIQAC && isAidedRow(row)) return true;
             const totalScore = Number(row.totalScore ?? row.convertedScore) || 0;
             return totalScore >= minBound && totalScore <= maxBound;
           });
         }
       }
-    } else if (isHod && !aidedOnlyFilter) {
+    } else if (isHod && staffCategoryFilter !== 'AIDED') {
       const safeN = isNaN(Number(hodScoreSliderValue)) ? 200 : Number(hodScoreSliderValue);
       if (hodScoreFilterMode === 'all') {
         // All Scores: shows all records, ignores slider value
@@ -8945,7 +9016,7 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
           });
         }
       }
-    } else if ((isRegistrar || isMasterUser) && !aidedOnlyFilter) {
+    } else if ((isRegistrar || isMasterUser) && staffCategoryFilter !== 'AIDED') {
       if (iqacScoreFilterMode === 'min') {
         const target = Number(iqacTargetScoreFilter) || 0;
         displayInboxRows = displayInboxRows.filter((row) => (Number(row.totalScore ?? row.convertedScore) || 0) >= target);
@@ -9008,7 +9079,7 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
       if (activeReviewTab === 'non_logged') {
         const q = nonLoggedSearch.trim().toLowerCase();
         const filteredRows = nonLoggedFacultyRows.filter((r) =>
-          (!aidedOnlyFilter || isAidedFacultyRecord(r)) && (
+          matchesDirectoryCategory(r) && (
             !q ||
             (r.name || '').toLowerCase().includes(q) ||
             (r.email || '').toLowerCase().includes(q) ||
@@ -9197,6 +9268,7 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
                           setSelectedDeptFilter('ALL');
                           setLeadershipTopBox(sector.key);
                           if (sector.key === 'AIDED_SUBMISSIONS') {
+                            setStaffCategoryFilter('ALL');
                             setAidedSubTab(nextSubTab);
                           } else {
                             setYourApprovalsTab(nextSubTab);
@@ -9453,23 +9525,7 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
                   </button>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => setAidedOnlyFilter((prev) => !prev)}
-                  className={`px-2.5 py-1 text-[11px] font-bold rounded-md border transition cursor-pointer flex items-center gap-1.5 ${
-                    aidedOnlyFilter
-                      ? 'bg-teal-700 text-white border-teal-800 shadow-sm'
-                      : 'bg-white text-teal-900 border-teal-300 hover:bg-teal-50'
-                  }`}
-                  title="Filter Grant-in-Aid (Aided) Faculty Appraisals"
-                >
-                  <span>🏛️ Aided</span>
-                  <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
-                    aidedOnlyFilter ? 'bg-white/20 text-white' : 'bg-teal-100 text-teal-800'
-                  }`}>
-                    {aidedInboxCount}
-                  </span>
-                </button>
+                {renderStaffCategoryButtons({ compact: true })}
               </div>
             </div>
           </div>
@@ -9623,7 +9679,7 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
           )}
 
           {(isIQAC || isPrincipal) && (
-            <div className="flex items-center">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="inline-flex flex-wrap rounded-md shadow-sm border border-slate-200 p-1 bg-slate-50">
                 <button
                   type="button"
@@ -9661,6 +9717,7 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
                   </span>
                 </button>
               </div>
+              {activeReviewTab !== 'non_logged' && renderStaffCategoryButtons()}
             </div>
           )}
           
@@ -9894,7 +9951,7 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
                     )}
 
                 {(isIQAC || isPrincipal) ? (
-                  leadershipTopBox === 'AIDED_SUBMISSIONS' ? (
+                  !isIQAC && (leadershipTopBox === 'AIDED_SUBMISSIONS' || staffCategoryFilter === 'AIDED') ? (
                     <span className="px-2.5 py-1 rounded-md bg-teal-50 border border-teal-200 text-teal-900 text-[11px] font-bold">
                       🏛️ Grant-in-Aid (Aided) • Non-Marking
                     </span>
@@ -9908,28 +9965,11 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
 
                     return (
                       <div className="flex flex-wrap items-center gap-2 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => setAidedOnlyFilter((prev) => !prev)}
-                          className={`px-2.5 py-1 text-xs font-bold rounded-md border transition cursor-pointer flex items-center gap-1.5 ${
-                            aidedOnlyFilter
-                              ? 'bg-teal-700 text-white border-teal-800 shadow-sm'
-                              : 'bg-white text-teal-900 border-teal-300 hover:bg-teal-50'
-                          }`}
-                          title="Filter Grant-in-Aid (Aided) Faculty Appraisals Only"
-                        >
-                          <span>🏛️ Aided</span>
-                          <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
-                            aidedOnlyFilter ? 'bg-white/20 text-white' : 'bg-teal-100 text-teal-800'
-                          }`}>
-                            {aidedInboxCount}
-                          </span>
-                        </button>
-                        {aidedOnlyFilter ? (
+                        {isIQAC && (leadershipTopBox === 'AIDED_SUBMISSIONS' || staffCategoryFilter === 'AIDED') && (
                           <span className="px-2.5 py-1 rounded-md bg-teal-50 border border-teal-200 text-teal-900 text-[11px] font-bold">
-                            Non-Marking Mode
+                            🏛️ Aided • Marks Visible to IQAC
                           </span>
-                        ) : (
+                        )}
                       <div className="flex flex-wrap items-center gap-2 shrink-0 bg-white px-2.5 py-1 rounded-md border border-slate-200 shadow-2xs">
                         <span className="text-xs font-semibold text-slate-700 select-none whitespace-nowrap">Score Range:</span>
                         <input
@@ -10057,30 +10097,13 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
                           </button>
                         )}
                       </div>
-                        )}
                       </div>
                     );
                   })()
                 ) : isHod && (
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => setAidedOnlyFilter((prev) => !prev)}
-                      className={`px-2.5 py-1 text-xs font-bold rounded-md border transition cursor-pointer flex items-center gap-1.5 ${
-                        aidedOnlyFilter
-                          ? 'bg-teal-700 text-white border-teal-800 shadow-sm'
-                          : 'bg-white text-teal-900 border-teal-300 hover:bg-teal-50'
-                      }`}
-                      title="Show Grant-in-Aid (Aided) Faculty Appraisals Only"
-                    >
-                      <span>🏛️ Aided</span>
-                      <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
-                        aidedOnlyFilter ? 'bg-white/20 text-white' : 'bg-teal-100 text-teal-800'
-                      }`}>
-                        {aidedInboxCount}
-                      </span>
-                    </button>
-                    {aidedOnlyFilter ? (
+                    {renderStaffCategoryButtons({ compact: true })}
+                    {staffCategoryFilter === 'AIDED' ? (
                       <span className="px-2.5 py-1 rounded-md bg-teal-50 border border-teal-200 text-teal-900 text-[11px] font-bold">
                         Non-Marking Mode
                       </span>
@@ -10515,7 +10538,7 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
           
           {!isHod && activeReviewTab === 'analytics' && (
             <AnalyticsDashboard
-              data={(isIQAC || isPrincipal) ? selectedInboxRows.filter((r) => !r.iqacExcluded) : selectedInboxRows}
+              data={((isIQAC || isPrincipal) ? selectedInboxRows.filter((r) => !r.iqacExcluded) : selectedInboxRows).filter(matchesStaffCategory)}
               computeScores={computeSectionScores}
             />
           )}
@@ -10743,23 +10766,11 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setAidedOnlyFilter((prev) => !prev)}
-                    className={`h-9 px-3 rounded-md text-xs font-bold border transition cursor-pointer flex items-center gap-1.5 ${
-                      aidedOnlyFilter
-                        ? 'bg-teal-700 text-white border-teal-800 shadow-xs'
-                        : 'bg-white text-teal-900 border-teal-300 hover:bg-teal-50'
-                    }`}
-                    title="Filter Grant-in-Aid (Aided) Faculty Only"
-                  >
-                    <span>🏛️ Aided</span>
-                    <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
-                      aidedOnlyFilter ? 'bg-white/20 text-white' : 'bg-teal-100 text-teal-800'
-                    }`}>
-                      {nonLoggedFacultyRows.filter((r) => isAidedFacultyRecord(r)).length}
-                    </span>
-                  </button>
+                  {renderStaffCategoryButtons({
+                    allCount: nonLoggedFacultyRows.length,
+                    aidedCount: nonLoggedFacultyRows.filter((r) => isAidedFacultyRecord(r)).length,
+                    sfCount: nonLoggedFacultyRows.filter((r) => !isAidedFacultyRecord(r)).length,
+                  })}
                   <input
                     type="text"
                     placeholder="🔍 Search by faculty name, email, or dept..."
@@ -10772,7 +10783,7 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
                     onClick={() => {
                       const q = nonLoggedSearch.trim().toLowerCase();
                       const filteredRows = nonLoggedFacultyRows.filter((r) =>
-                        (!aidedOnlyFilter || isAidedFacultyRecord(r)) && (
+                        matchesDirectoryCategory(r) && (
                           !q ||
                           (r.name || '').toLowerCase().includes(q) ||
                           (r.email || '').toLowerCase().includes(q) ||
@@ -10857,7 +10868,7 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
               {(() => {
                 const q = nonLoggedSearch.trim().toLowerCase();
                 const filteredNonLogged = nonLoggedFacultyRows.filter((r) =>
-                  (!aidedOnlyFilter || isAidedFacultyRecord(r)) && (
+                  matchesDirectoryCategory(r) && (
                     !q ||
                     (r.name || '').toLowerCase().includes(q) ||
                     (r.email || '').toLowerCase().includes(q) ||

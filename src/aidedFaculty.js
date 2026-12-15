@@ -150,16 +150,12 @@ export function isDraftAppraisal(record) {
 /**
  * Per-appraisal markability check:
  * - Once `nonMarkable` boolean is persisted on an appraisal, it is the sole authoritative truth.
- * - Non-draft appraisals missing `nonMarkable` default to markable (false) to preserve pre-fix submissions.
- * - Unsubmitted drafts / unstarted workspaces follow the faculty member's current aided status.
+ * - Otherwise (including pre-migration submissions and active drafts), resolve from the record's
+ *   explicit aided flags or known Grant-in-Aid faculty email/directory match.
  */
 export function isNonMarkableAppraisal(record, fallbackUser = null) {
   if (record && typeof record === 'object' && typeof record.nonMarkable === 'boolean') {
     return record.nonMarkable;
-  }
-
-  if (record && typeof record === 'object' && !isDraftAppraisal(record)) {
-    return false;
   }
 
   if (fallbackUser && isAidedFacultyRecord(fallbackUser)) {
