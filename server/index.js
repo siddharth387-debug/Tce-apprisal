@@ -508,20 +508,36 @@ const SystemSettingSchema = new mongoose.Schema({
 const SystemSetting = mongoose.model('SystemSetting', SystemSettingSchema);
 
 const DEFAULT_FORM_FREEZE_ADMINS = 'headiqac@tce.edu,siddharthk@student.tce.edu';
+const DEFAULT_FORM_FREEZE_EXEMPT_USERS = 'khh@tce.edu';
 const FORM_LOCKED_ADMIN_MESSAGE = 'Appraisal form is locked by the administration.';
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
 const MONTH_SHORT_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-function getFormFreezeAdminSet() {
-  const raw = (process.env.FORM_FREEZE_ADMINS !== undefined && String(process.env.FORM_FREEZE_ADMINS).trim() !== '')
-    ? String(process.env.FORM_FREEZE_ADMINS)
-    : DEFAULT_FORM_FREEZE_ADMINS;
+function parseEmailListSet(envKey, fallbackCsv) {
+  const envVal = process.env[envKey];
+  const raw = (envVal !== undefined && String(envVal).trim() !== '')
+    ? String(envVal)
+    : fallbackCsv;
   return new Set(
-    raw
+    String(raw || '')
       .split(',')
       .map((email) => email.trim().toLowerCase())
       .filter(Boolean)
   );
+}
+
+function getFormFreezeAdminSet() {
+  return parseEmailListSet('FORM_FREEZE_ADMINS', DEFAULT_FORM_FREEZE_ADMINS);
+}
+
+function getFormFreezeExemptSet() {
+  return parseEmailListSet('FORM_FREEZE_EXEMPT_USERS', DEFAULT_FORM_FREEZE_EXEMPT_USERS);
+}
+
+function isUserExemptFromFormFreeze(verifiedJwtEmail) {
+  const clean = String(verifiedJwtEmail || '').trim().toLowerCase();
+  if (!clean) return false;
+  return getFormFreezeExemptSet().has(clean);
 }
 
 function canUserManageFormFreeze(verifiedJwtEmail) {
@@ -576,9 +592,13 @@ function evaluateFormFreezeDoc(settingDoc, nowMs = Date.now(), verifiedEmail = '
   const hasValidUntil = Boolean(rawUntil && !isNaN(rawUntil.getTime()));
   const explicitFrozen = Boolean(settingDoc?.isFrozen);
   const deadlineExpired = Boolean(hasValidUntil && nowMs > rawUntil.getTime());
-  const frozen = explicitFrozen || deadlineExpired;
+  const globalFrozen = explicitFrozen || deadlineExpired;
+  const isUserFreezeExempt = isUserExemptFromFormFreeze(verifiedEmail);
+  const frozen = globalFrozen && !isUserFreezeExempt;
   const editable = !frozen;
-  const editableUntilFormatted = hasValidUntil ? formatIstDisplayDateFromMs(rawUntil.getTime()) : null;
+  const showDeadline = hasValidUntil && !(globalFrozen && isUserFreezeExempt);
+  const editableUntil = showDeadline ? rawUntil.toISOString() : null;
+  const editableUntilFormatted = showDeadline ? formatIstDisplayDateFromMs(rawUntil.getTime()) : null;
 
   let message = 'Appraisal form is open for editing.';
   if (frozen) {
@@ -590,7 +610,7 @@ function evaluateFormFreezeDoc(settingDoc, nowMs = Date.now(), verifiedEmail = '
   return {
     frozen,
     editable,
-    editableUntil: hasValidUntil ? rawUntil.toISOString() : null,
+    editableUntil,
     editableUntilFormatted,
     message,
     changedBy: settingDoc?.changedBy || null,
