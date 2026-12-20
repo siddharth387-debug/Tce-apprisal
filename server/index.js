@@ -508,7 +508,7 @@ const SystemSettingSchema = new mongoose.Schema({
 const SystemSetting = mongoose.model('SystemSetting', SystemSettingSchema);
 
 const DEFAULT_FORM_FREEZE_ADMINS = 'headiqac@tce.edu,siddharthk@student.tce.edu';
-const DEFAULT_FORM_FREEZE_EXEMPT_USERS = 'khh@tce.edu';
+const DEFAULT_FORM_FREEZE_EXEMPT_USERS = '';
 const FORM_LOCKED_ADMIN_MESSAGE = 'Appraisal form is locked by the administration.';
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
 const MONTH_SHORT_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
