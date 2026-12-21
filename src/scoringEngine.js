@@ -1,3 +1,5 @@
+import { isNonMarkableAppraisal } from './aidedFaculty.js';
+
 const isFilled = (val) => {
   if (typeof val === 'number') return Number.isFinite(val);
   if (typeof val === 'boolean') return true;
@@ -9,21 +11,56 @@ const isFilled = (val) => {
   return true;
 };
 
-const isRowFullyFilled = (row, fields) => {
+const isValidHttpUrl = (val) => typeof val === 'string' && /^https?:\/\/.+/i.test(val.trim());
+const isEvidenceFieldKey = (k) => k === 'evidenceLink' || k === 'appointmentLink';
+const rowHasValidEvidence = (row) => Boolean(
+  row && typeof row === 'object' && (isValidHttpUrl(row.evidenceLink) || isValidHttpUrl(row.appointmentLink))
+);
+
+const hasAllRequiredFields = (row, fields, strictEvidence = false) => {
   if (!row || typeof row !== 'object') return false;
   return fields.every((f) => {
     // If the field supports multiple aliases (e.g. ['duration', 'durationDays'])
     if (Array.isArray(f)) {
-      return f.some((subField) => isFilled(row[subField]));
+      return f.some((subField) =>
+        (strictEvidence && isEvidenceFieldKey(subField))
+          ? isValidHttpUrl(row[subField])
+          : isFilled(row[subField])
+      );
     }
-    return isFilled(row[f]);
+    return (strictEvidence && isEvidenceFieldKey(f))
+      ? isValidHttpUrl(row[f])
+      : isFilled(row[f]);
   });
 };
+
+function resolveStrictAidedEvidence(sectionData, options) {
+  if (options && typeof options.isAided === 'boolean') return options.isAided;
+  return isNonMarkableAppraisal(sectionData);
+}
 
 const toNum = (val) => {
   const n = Number(val);
   return Number.isFinite(n) ? n : 0;
 };
+
+function extractCitationCount(citData, strictEvidence = false, includeTotalCitationsField = false) {
+  if (!citData) return 0;
+  if (Array.isArray(citData)) {
+    return citData.reduce((sum, r) => {
+      if (strictEvidence && !rowHasValidEvidence(r)) return sum;
+      const val = includeTotalCitationsField ? (r?.totalCitations ?? r?.totalCount ?? r?.count ?? r) : (r?.totalCount ?? r?.count ?? r);
+      return sum + (toNum(val) || 0);
+    }, 0);
+  }
+  if (typeof citData === 'object') {
+    if (strictEvidence && !rowHasValidEvidence(citData)) return 0;
+    const rawVal = includeTotalCitationsField ? (citData.totalCitations || citData.totalCount) : citData.totalCount;
+    return isFilled(rawVal) ? toNum(rawVal) : 0;
+  }
+  if (strictEvidence) return 0;
+  return isFilled(citData) ? toNum(citData) : 0;
+}
 
 export function parseDateStringToIso(str) {
   if (!str || typeof str !== 'string') return null;
@@ -93,8 +130,11 @@ export const SECTION_MAX_MARKS = {
 };
 
 // ── Standard Engineering Automated Scoring Engine ─────────────────────────────
-export function computeAutomatedScores(sectionData = {}) {
+export function computeAutomatedScores(sectionData = {}, options = {}) {
   const raw = sectionData || {};
+  const strictEvidence = resolveStrictAidedEvidence(raw, options);
+  const isRowFullyFilled = (row, fields) => hasAllRequiredFields(row, fields, strictEvidence);
+  const hasRowEvidence = (row) => !strictEvidence || rowHasValidEvidence(row);
   const safeData = {
     ...(raw.section1Data || {}),
     ...(raw.section2Data || {}),
@@ -166,7 +206,7 @@ export function computeAutomatedScores(sectionData = {}) {
   );
 
   const filledFeedback = (safeData.studentFeedback || []).filter(
-    (r) => toNum(r.feedbackPct || r.score || r.feedback) > 0
+    (r) => toNum(r.feedbackPct || r.score || r.feedback) > 0 && hasRowEvidence(r)
   );
   let s1_9 = 0;
   if (filledFeedback.length > 0) {
@@ -178,7 +218,7 @@ export function computeAutomatedScores(sectionData = {}) {
   }
 
   const filledResults = (safeData.resultAnalysis || []).filter(
-    (r) => toNum(r.passPercentage || r.percentage) > 0
+    (r) => toNum(r.passPercentage || r.percentage) > 0 && hasRowEvidence(r)
   );
   let s1_10 = 0;
   if (filledResults.length > 0) {
@@ -192,7 +232,7 @@ export function computeAutomatedScores(sectionData = {}) {
   }
 
   const filledCo = (safeData.coAttainment || []).filter(
-    (r) => toNum(r.attainmentPct || r.avgCoAttainment) > 0
+    (r) => toNum(r.attainmentPct || r.avgCoAttainment) > 0 && hasRowEvidence(r)
   );
   let s1_11 = 0;
   if (filledCo.length > 0) {
@@ -217,11 +257,7 @@ export function computeAutomatedScores(sectionData = {}) {
   );
 
   // 2.2 Citations Received: >=50=8, 25-49=5, 15-24=4, 5-14=3, 1-4=1. Max 8.
-  const citVal = isFilled(safeData.citationsReceived?.totalCount)
-    ? toNum(safeData.citationsReceived?.totalCount)
-    : (Array.isArray(safeData.citationsReceived)
-      ? safeData.citationsReceived.reduce((sum, r) => sum + (toNum(r?.totalCount ?? r?.count ?? r) || 0), 0)
-      : (isFilled(safeData.citationsReceived) ? toNum(safeData.citationsReceived) : 0));
+  const citVal = extractCitationCount(safeData.citationsReceived, strictEvidence, false);
   let s2_2 = 0;
   if (citVal >= 50) s2_2 = 8;
   else if (citVal >= 25) s2_2 = 5;
@@ -231,11 +267,7 @@ export function computeAutomatedScores(sectionData = {}) {
   s2_2 = Math.min(8, s2_2);
 
   // 2.3 Q1 Citations: >=25=7, 15-24=5, 6-14=3, 1-5=1. Max 7.
-  const q1CitVal = isFilled(safeData.q1Citations?.totalCount)
-    ? toNum(safeData.q1Citations?.totalCount)
-    : (Array.isArray(safeData.q1Citations)
-      ? safeData.q1Citations.reduce((sum, r) => sum + (toNum(r?.totalCount ?? r?.count ?? r) || 0), 0)
-      : (isFilled(safeData.q1Citations) ? toNum(safeData.q1Citations) : 0));
+  const q1CitVal = extractCitationCount(safeData.q1Citations, strictEvidence, false);
   let s2_3 = 0;
   if (q1CitVal >= 25) s2_3 = 7;
   else if (q1CitVal >= 15) s2_3 = 5;
@@ -357,6 +389,7 @@ export function computeAutomatedScores(sectionData = {}) {
   );
   const s5_2 = Math.min(
     (safeData.visitingPositions || []).reduce((sum, r) => {
+      if (!hasRowEvidence(r)) return sum;
       let dur = toNum(r.durationDays || r.duration);
       if (!dur && r.fromDate && r.toDate) {
         dur = toNum(calculateInclusiveDays(r.fromDate, r.toDate));
@@ -390,7 +423,7 @@ export function computeAutomatedScores(sectionData = {}) {
   );
   const s5_6 = Math.min(
     (safeData.internationalDesignStudios || safeData.internationalDesignStudio || []).filter(
-      (r) => isRowFullyFilled(r, [['institution', 'partner', 'partnerInstitution']])
+      (r) => isRowFullyFilled(r, [['institution', 'partner', 'partnerInstitution']]) && hasRowEvidence(r)
     ).length * 2,
     4
   );
@@ -544,8 +577,11 @@ export function computeAutomatedScores(sectionData = {}) {
 }
 
 // ── TSEDA Architecture Automated Scoring Engine (COA Guidelines) ──────────────
-export function computeAutomatedScoresArch(sectionData = {}) {
+export function computeAutomatedScoresArch(sectionData = {}, options = {}) {
   const raw = sectionData || {};
+  const strictEvidence = resolveStrictAidedEvidence(raw, options);
+  const isRowFullyFilled = (row, fields) => hasAllRequiredFields(row, fields, strictEvidence);
+  const hasRowEvidence = (row) => !strictEvidence || rowHasValidEvidence(row);
   const safeData = {
     ...(raw.section1Data || {}),
     ...(raw.section2Data || {}),
@@ -641,7 +677,7 @@ export function computeAutomatedScoresArch(sectionData = {}) {
 
   // 1.9 Feedback (>=90% = 4, 80-89% = 3, 75-79% = 1)
   const filledFeedbackArch = (safeData.studentFeedback || []).filter(
-    (r) => toNum(r.score || r.feedbackPct || r.feedback) > 0
+    (r) => toNum(r.score || r.feedbackPct || r.feedback) > 0 && hasRowEvidence(r)
   );
   let s1_9 = 0;
   if (filledFeedbackArch.length > 0) {
@@ -654,7 +690,7 @@ export function computeAutomatedScoresArch(sectionData = {}) {
 
   // 1.10 Result Analysis — Pass % (>=90% = 3, 70-89% = 2, 60-69% = 1) -> Max 3 for Arch!
   const filledResultsArch = (safeData.resultAnalysis || []).filter(
-    (r) => toNum(r.passPercentage || r.percentage) > 0
+    (r) => toNum(r.passPercentage || r.percentage) > 0 && hasRowEvidence(r)
   );
   let s1_10 = 0;
   if (filledResultsArch.length > 0) {
@@ -667,7 +703,7 @@ export function computeAutomatedScoresArch(sectionData = {}) {
 
   // 1.11 CO Attainment (>=70% = 3, 60-69% = 2, 50-59% = 1) -> Max 3 for Arch!
   const filledCoArch = (safeData.coAttainment || []).filter(
-    (r) => toNum(r.avgCoAttainment || r.attainmentPct) > 0
+    (r) => toNum(r.avgCoAttainment || r.attainmentPct) > 0 && hasRowEvidence(r)
   );
   let s1_11 = 0;
   if (filledCoArch.length > 0) {
@@ -692,11 +728,7 @@ export function computeAutomatedScoresArch(sectionData = {}) {
   );
 
   // 2.2 Citations Received: >=50=8, 25-49=5, 15-24=4, 5-14=3, 1-4=1. Max 8.
-  const citVal = isFilled(safeData.scopusCitations?.totalCitations || safeData.citationsReceived?.totalCount)
-    ? toNum(safeData.scopusCitations?.totalCitations || safeData.citationsReceived?.totalCount)
-    : (Array.isArray(safeData.citationsReceived)
-      ? safeData.citationsReceived.reduce((sum, r) => sum + (toNum(r?.totalCount ?? r?.count ?? r) || 0), 0)
-      : 0);
+  const citVal = extractCitationCount(safeData.scopusCitations || safeData.citationsReceived, strictEvidence, true);
   let s2_2 = 0;
   if (citVal >= 50) s2_2 = 8;
   else if (citVal >= 25) s2_2 = 5;
@@ -706,11 +738,7 @@ export function computeAutomatedScoresArch(sectionData = {}) {
   s2_2 = Math.min(8, s2_2);
 
   // 2.3 Q1 Citations: >=25=7, 15-24=5, 6-14=3, 1-5=1. Max 7.
-  const q1CitVal = isFilled(safeData.q1Citations?.totalCitations || safeData.q1Citations?.totalCount)
-    ? toNum(safeData.q1Citations?.totalCitations || safeData.q1Citations?.totalCount)
-    : (Array.isArray(safeData.q1Citations)
-      ? safeData.q1Citations.reduce((sum, r) => sum + (toNum(r?.totalCount ?? r?.count ?? r) || 0), 0)
-      : 0);
+  const q1CitVal = extractCitationCount(safeData.q1Citations, strictEvidence, true);
   let s2_3 = 0;
   if (q1CitVal >= 25) s2_3 = 7;
   else if (q1CitVal >= 15) s2_3 = 5;
@@ -720,7 +748,7 @@ export function computeAutomatedScoresArch(sectionData = {}) {
 
   const s2_4 = Math.min(
     (safeData.bookPublications || []).reduce((sum, r) => {
-      if (!isRowFullyFilled(r, ['title', ['publicationType', 'type']])) return sum;
+      if (!isRowFullyFilled(r, ['title', ['publicationType', 'type']]) || !hasRowEvidence(r)) return sum;
       if ((r.publicationType || r.type || '').toLowerCase().includes('book')) return sum + 5;
       return sum + 2;
     }, 0),
@@ -765,37 +793,37 @@ export function computeAutomatedScoresArch(sectionData = {}) {
   // Section 3 (Patents & Architecture Innovation)
   const s3_1 = Math.min(
     (safeData.patentsPublished || []).filter(
-      (r) => isRowFullyFilled(r, [['refNumber', 'patentRefNumber'], 'title'])
+      (r) => isRowFullyFilled(r, [['refNumber', 'patentRefNumber'], 'title']) && hasRowEvidence(r)
     ).length * 1,
     1
   );
   const s3_2 = Math.min(
     (safeData.patentsGranted || []).filter(
-      (r) => isRowFullyFilled(r, [['refNumber', 'patentRefNumber'], 'title'])
+      (r) => isRowFullyFilled(r, [['refNumber', 'patentRefNumber'], 'title']) && hasRowEvidence(r)
     ).length * 3,
     3
   );
   const s3_3 = Math.min(
     (safeData.transferOfTechnology || []).filter(
-      (r) => isRowFullyFilled(r, ['title', 'industryPartner'])
+      (r) => isRowFullyFilled(r, ['title', 'industryPartner']) && hasRowEvidence(r)
     ).length * 2,
     2
   );
   const s3_4 = Math.min(
     (safeData.prototypesDeveloped || []).filter(
-      (r) => isRowFullyFilled(r, [['titleOfProduct', 'title']])
+      (r) => isRowFullyFilled(r, [['titleOfProduct', 'title']]) && hasRowEvidence(r)
     ).length * 1,
     3
   );
   const s3_5 = Math.min(
     (safeData.hackathonPrizes || []).filter(
-      (r) => isRowFullyFilled(r, ['eventName', ['prize', 'achievement']])
+      (r) => isRowFullyFilled(r, ['eventName', ['prize', 'achievement']]) && hasRowEvidence(r)
     ).length * 1,
     2
   );
   const s3_6 = Math.min(
     (safeData.designPatents || []).filter(
-      (r) => isRowFullyFilled(r, [['refNumber', 'patentRefNumber', 'registrationNo'], 'title'])
+      (r) => isRowFullyFilled(r, [['refNumber', 'patentRefNumber', 'registrationNo'], 'title']) && hasRowEvidence(r)
     ).length * 2,
     4
   );
@@ -833,12 +861,13 @@ export function computeAutomatedScoresArch(sectionData = {}) {
   // Section 5 (International Engagement & Architecture Collaborations)
   const s5_1 = Math.min(
     (safeData.internationalEngagement || []).filter(
-      (r) => isRowFullyFilled(r, [['partnerInstitution', 'institution'], 'country'])
+      (r) => isRowFullyFilled(r, [['partnerInstitution', 'institution'], 'country']) && hasRowEvidence(r)
     ).length * 1,
     1
   );
   const s5_2 = Math.min(
     (safeData.visitingPositions || []).reduce((sum, r) => {
+      if (!hasRowEvidence(r)) return sum;
       let dur = toNum(r.durationDays || r.duration);
       if (!dur && r.fromDate && r.toDate) {
         dur = toNum(calculateInclusiveDays(r.fromDate, r.toDate));
@@ -852,13 +881,14 @@ export function computeAutomatedScoresArch(sectionData = {}) {
   );
   const s5_3 = Math.min(
     (safeData.foreignFaculty || []).filter(
-      (r) => isRowFullyFilled(r, ['name', 'institution'])
+      (r) => isRowFullyFilled(r, ['name', 'institution']) && hasRowEvidence(r)
     ).length * 1,
     1
   );
   const s5_4 = Math.min(
     (safeData.reputationSurvey || []).filter(
       (r) => isRowFullyFilled(r, ['surveyName']) &&
+        hasRowEvidence(r) &&
         (!r.submitted && !r.evidenceSubmitted ? true : (r.submitted || r.evidenceSubmitted || '').toLowerCase() === 'yes')
     ).length * 1,
     1
@@ -866,13 +896,14 @@ export function computeAutomatedScoresArch(sectionData = {}) {
   const s5_5 = Math.min(
     (safeData.nirfSurvey || []).filter(
       (r) => isRowFullyFilled(r, ['nominationDetails']) &&
+        hasRowEvidence(r) &&
         (!r.submitted && !r.evidenceSubmitted ? true : (r.submitted || r.evidenceSubmitted || '').toLowerCase() === 'yes')
     ).length * 1,
     1
   );
   const s5_6 = Math.min(
     (safeData.internationalDesignStudios || safeData.internationalDesignStudio || []).filter(
-      (r) => isRowFullyFilled(r, [['institution', 'partner', 'partnerInstitution']])
+      (r) => isRowFullyFilled(r, [['institution', 'partner', 'partnerInstitution']]) && hasRowEvidence(r)
     ).length * 2,
     4
   );
@@ -1029,7 +1060,7 @@ export function computeAutomatedScoresArch(sectionData = {}) {
   };
 }
 
-export function computeEffectiveScores(sectionData = {}, hodSubsectionScores = {}, department = '') {
+export function computeEffectiveScores(sectionData = {}, hodSubsectionScores = {}, department = '', options = {}) {
   const deptStr = String(department || sectionData?.department || sectionData?.dept || '').toUpperCase().trim();
   const hasArchData = Boolean(
     (Array.isArray(sectionData?.internationalDesignStudio) && sectionData.internationalDesignStudio.length > 0) ||
@@ -1041,7 +1072,7 @@ export function computeEffectiveScores(sectionData = {}, hodSubsectionScores = {
     (Array.isArray(sectionData?.innovativePedagogy) && sectionData.innovativePedagogy.length > 0)
   );
   const isArch = deptStr === 'ARCH' || deptStr === 'ARCHITECTURE' || deptStr === 'TSEDA' || deptStr === 'B.ARCH' || deptStr.includes('ARCH') || deptStr.includes('TSEDA') || hasArchData;
-  const autoMap = isArch ? computeAutomatedScoresArch(sectionData) : computeAutomatedScores(sectionData);
+  const autoMap = isArch ? computeAutomatedScoresArch(sectionData, options) : computeAutomatedScores(sectionData, options);
   const maxRubricsMap = isArch ? SUBSECTION_MAX_MARKS_ARCH : SUBSECTION_MAX_MARKS;
   const hodMap = hodSubsectionScores || {};
   const effectiveMap = {};

@@ -1785,7 +1785,12 @@ function computeSectionScores(sectionData = {}, role, deptOverride = '') {
   const resolvedDept = deptOverride || sectionData.department || sectionData.dept || '';
   const isArchMode = isArchDepartment(role) || isArchDepartment(resolvedDept);
   const targetDept = isArchMode ? 'ARCH' : (resolvedDept || 'CSE');
-  return computeEffectiveScores(sectionData, sectionData.hodSubsectionScores || {}, targetDept);
+  return computeEffectiveScores(
+    sectionData,
+    sectionData.hodSubsectionScores || {},
+    targetDept,
+    { isAided: isNonMarkableAppraisal(sectionData) }
+  );
 }
 
 function unusedComputeSectionScores(sectionData = {}, role) {
@@ -3348,7 +3353,12 @@ function DetailedReviewView({ appraisal, onClose, hodControls, principalControls
 
   // Active HoD Scores map (either being edited in hodControls or saved on appraisal)
   const activeHodScores = (hodControls ? hodControls.subsectionScores : appraisal.hodSubsectionScores) || {};
-  const effectiveScoreObj = computeEffectiveScores(fullData, activeHodScores, appraisal.department || fullData.department);
+  const effectiveScoreObj = computeEffectiveScores(
+    fullData,
+    activeHodScores,
+    appraisal.department || fullData.department,
+    { isAided: isAidedRecord }
+  );
   const activeMaxMarks = effectiveScoreObj.isArch ? SUBSECTION_MAX_MARKS_ARCH : SUBSECTION_MAX_MARKS;
 
   const showMarksInView = !isAidedRecord || Boolean(canShowAidedMarks);
@@ -5496,7 +5506,12 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
     try {
       const submissionEmail = (user?.email || user?.personalEmail || '').toLowerCase().trim();
       const targetDeptToSubmit = isMasterUser ? (masterAppraisalMode === 'AIDED' ? 'GENERAL' : masterAppraisalMode) : (user?.department || inferDepartmentFromEmail(user?.email || user?.personalEmail || '') || 'CSE');
-      const effScores = computeEffectiveScores(currentDraft, activeTimelineRecord?.hodSubsectionScores || {}, activeDept);
+      const effScores = computeEffectiveScores(
+        currentDraft,
+        activeTimelineRecord?.hodSubsectionScores || {},
+        activeDept,
+        { isAided: isCurrentUserAided }
+      );
 
       const cleanedSection1Data = {
         coursesHandled: cleanDraftArray(currentDraft.coursesHandled),
@@ -7253,7 +7268,12 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
       const hodOverrides = record.hodSubsectionScores || flattenedData.hodSubsectionScores || {};
       const canExposeAidedScore = !rowIsAidedSubmission || isIQAC;
       const fullScores = canExposeAidedScore
-        ? computeEffectiveScores(flattenedData, hodOverrides, record.department || flattenedData.department)
+        ? computeEffectiveScores(
+            flattenedData,
+            hodOverrides,
+            record.department || flattenedData.department,
+            { isAided: rowIsAidedSubmission }
+          )
         : null;
       const calculatedTotalScore = canExposeAidedScore
         ? (typeof fullScores?.grandTotal === 'number'
@@ -7307,8 +7327,13 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
   );
 
   const scores = useMemo(
-    () => computeEffectiveScores(currentSectionData, activeTimelineRecord?.hodSubsectionScores || {}, activeDept),
-    [currentSectionData, activeTimelineRecord, activeDept]
+    () => computeEffectiveScores(
+      currentSectionData,
+      activeTimelineRecord?.hodSubsectionScores || {},
+      activeDept,
+      { isAided: isCurrentUserAided }
+    ),
+    [currentSectionData, activeTimelineRecord, activeDept, isCurrentUserAided]
   );
 
   const isArch = isFacultyUser
@@ -7471,7 +7496,12 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
     const rawList = !isReviewMode ? (filtered.length > 0 ? filtered : (isMasterUser ? [] : appraisals)) : filtered;
     return rawList.map((rec) => {
       const flat = flattenAppraisalRecord(rec);
-      const eff = computeEffectiveScores(flat, rec.hodSubsectionScores || flat.hodSubsectionScores || {}, rec.department || flat.department);
+      const eff = computeEffectiveScores(
+        flat,
+        rec.hodSubsectionScores || flat.hodSubsectionScores || {},
+        rec.department || flat.department,
+        { isAided: isNonMarkableAppraisal(rec, user) }
+      );
       const score = typeof eff.grandTotal === 'number' ? eff.grandTotal : (rec.convertedScore || 0);
       return {
         ...rec,
@@ -8401,7 +8431,12 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
 
       // Calculate the final evaluated grand total score with HoD manual overrides across all 9 sections
       const fullReviewData = flattenAppraisalRecord(selectedReviewAppraisal);
-      const finalEvalScore = computeEffectiveScores(fullReviewData, hodSubsectionScores, fullReviewData.department || selectedReviewAppraisal.department).grandTotal;
+      const finalEvalScore = computeEffectiveScores(
+        fullReviewData,
+        hodSubsectionScores,
+        fullReviewData.department || selectedReviewAppraisal.department,
+        { isAided: isNonMarkableAppraisal(selectedReviewAppraisal) }
+      ).grandTotal;
 
       // 1. Single network dispatch to update the record in our MongoDB Atlas Cluster
       await axios.post(`${API_BASE_URL}/appraisals/review`, {
@@ -8598,7 +8633,12 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
   // ————————————————————————————————————————————————————————————————
   const exportToPDF = useCallback(() => {
     const section = workspaceByTimeline[selectedTimeline] || createEmptySectionState();
-    const effScores = scores || computeEffectiveScores(section, activeTimelineRecord?.hodSubsectionScores || {}, activeDept);
+    const effScores = scores || computeEffectiveScores(
+      section,
+      activeTimelineRecord?.hodSubsectionScores || {},
+      activeDept,
+      { isAided: isCurrentUserAided }
+    );
     exportAppraisalToPDF({
       user,
       timeline: selectedTimeline,
@@ -11120,7 +11160,12 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
                               type="button"
                               onClick={() => {
                                 const flattened = flattenAppraisalRecord(row);
-                                const effScores = computeEffectiveScores(flattened, row.hodSubsectionScores || {}, row.department);
+                                const effScores = computeEffectiveScores(
+                                  flattened,
+                                  row.hodSubsectionScores || {},
+                                  row.department,
+                                  { isAided: isRowAided }
+                                );
                                 exportAppraisalToPDF({
                                   user: {
                                     name: row.facultyName || row.name || user?.name || 'Faculty Member',
@@ -11147,7 +11192,12 @@ function DashboardPage({ user, onSignOut, onWorkspaceSave, onWorkspaceLoad }) {
                                   user,
                                   timeline: row.timeline,
                                   sectionData: flattened,
-                                  scores: computeEffectiveScores(flattened, row.hodSubsectionScores || {}, row.department),
+                                  scores: computeEffectiveScores(
+                                    flattened,
+                                    row.hodSubsectionScores || {},
+                                    row.department,
+                                    { isAided: isRowAided }
+                                  ),
                                   record: row,
                                   isAided: isRowAided,
                                 });

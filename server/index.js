@@ -1417,7 +1417,8 @@ app.get(['/api/appraisals/:id/aided-marks', '/appraisals/:id/aided-marks'], auth
     const scores = computeEffectiveScores(
       buildNormalizedSectionDataForScoring(targetDoc),
       targetDoc.hodSubsectionScores || {},
-      targetDoc.department
+      targetDoc.department,
+      { isAided: isServerAppraisalNonMarkable(targetDoc) }
     );
     const breakdown = buildStoredScoreBreakdown(scores);
 
@@ -2432,7 +2433,15 @@ app.post('/api/appraisals', authenticateToken, async (req, res) => {
       section8Data: mergedSection8Data,
       section9Data: mergedSection9Data,
     });
-    const computedEffectiveScores = computeEffectiveScores(mergedSectionsForScoring, mergedHodSubsectionScores, targetDept);
+    const resolvedAidedForScoring = typeof nonMarkableToPersist === 'boolean'
+      ? nonMarkableToPersist
+      : (wasPreviouslySubmittedRecord ? false : submitterIsAided);
+    const computedEffectiveScores = computeEffectiveScores(
+      mergedSectionsForScoring,
+      mergedHodSubsectionScores,
+      targetDept,
+      { isAided: resolvedAidedForScoring }
+    );
 
     // ── 2. Atomic upsert — overwrites historical entries instead of crashing on E11000 ──
     const replacementPayload = {
@@ -2544,13 +2553,6 @@ app.get('/api/appraisals/:id/export', authenticateToken, async (req, res) => {
     const sectionData = buildNormalizedSectionDataForScoring(appraisal);
     const hodScores = appraisal.hodSubsectionScores || {};
 
-    // Compute scores using the shared scoring engine
-    const effectiveScoreObj = computeEffectiveScores(sectionData, hodScores, appraisal.department);
-
-    const workbook = new ExcelJS.Workbook();
-    workbook.creator = 'TCE Appraisal System';
-    workbook.created = new Date();
-
     const isPrincipalOrAdmin = userRole === 'Principal' || userRole === 'Admin';
     const isHod = userRole === 'HOD';
     let draftOwnerRecord = null;
@@ -2563,6 +2565,13 @@ app.get('/api/appraisals/:id/export', authenticateToken, async (req, res) => {
       }
     }
     const isAidedExport = isNonMarkableAppraisal(appraisal, draftOwnerRecord);
+
+    // Compute scores using the shared scoring engine
+    const effectiveScoreObj = computeEffectiveScores(sectionData, hodScores, appraisal.department, { isAided: isAidedExport });
+
+    const workbook = new ExcelJS.Workbook();
+    workbook.creator = 'TCE Appraisal System';
+    workbook.created = new Date();
 
     // ─────────────────────────────────────────────────────────────────────────
     // TAB 1: SUMMARY REPORT (Printable & Role-Adapted Layout)
@@ -3112,7 +3121,8 @@ app.get(['/api/appraisals', '/appraisals'], async (req, res) => {
         const liveScores = computeEffectiveScores(
           buildNormalizedSectionDataForScoring(doc),
           doc.hodSubsectionScores || {},
-          doc.department
+          doc.department,
+          { isAided: recordIsAidedSubmission }
         );
         if (typeof liveScores.grandTotal === 'number') {
           doc.convertedScore = liveScores.grandTotal;
@@ -3838,7 +3848,8 @@ app.post(['/api/appraisals/review', '/appraisals/review'], authenticateToken, as
     const liveScores = computeEffectiveScores(
       buildNormalizedSectionDataForScoring(targetRecord),
       cleanedHodScores,
-      targetRecord.department
+      targetRecord.department,
+      { isAided: isServerAppraisalNonMarkable(targetRecord) }
     );
     const evaluatedConvertedScore = typeof liveScores.grandTotal === 'number'
       ? liveScores.grandTotal
@@ -4621,7 +4632,12 @@ async function enforceDomainSecurityPolicy() {
           ...(rec.section8Data || {}),
           ...(rec.section9Data || {}),
         };
-        const computed = computeEffectiveScores(fullSec, rec.hodSubsectionScores || {}, rec.department);
+        const computed = computeEffectiveScores(
+          fullSec,
+          rec.hodSubsectionScores || {},
+          rec.department,
+          { isAided: isServerAppraisalNonMarkable(rec) }
+        );
         const correctScore = computed.grandTotal;
         if (rec.convertedScore !== correctScore || rec.systemScore !== correctScore) {
           await Appraisal.updateOne(
